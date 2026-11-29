@@ -1,10 +1,10 @@
 #include "openosc/scpi/engine.hpp"
 #include <cstdio>
+#include <cstring>
 
-// DECode: (docs/SCPI.md): read-only state and the decoded result. The result names its record by its
-// full key (generation, sequence, timestamp, origin, metadata fingerprint) so a host never takes the
-// newest WAV record for the decoded one. DATA? sends the CSV (docs/SCOPE_PROTOCOL_DECODERS_CSV.md) as
-// a definite block; SAVE writes it to /openosc/DECODE.
+// DECode: state and result, with settings in decode_settings.cpp. The result identifies its record
+// by its full key (generation, sequence, timestamp, origin, metadata fingerprint). DATA? sends CSV
+// as a definite block. SAVE writes it to /openosc/DECODE.
 namespace openosc::scpi {
 namespace {
 void decimal(uint64_t value, char *out, size_t capacity) { // nano printf has no %llu.
@@ -16,9 +16,12 @@ void decimal(uint64_t value, char *out, size_t capacity) { // nano printf has no
 }
 } // namespace
 bool Engine::decodeCommand(const Command &c) {
+    if (std::strncmp(c.header, "DEC", 3) != 0) return false;
     const auto match = [&](const char *pattern) { return Header::matches(c.header, pattern); };
-    if (!match("DECode:STATe") && !match("DECode:PROTocol") && !match("DECode:RESult") && !match("DECode:DATA") &&
-        !match("DECode:SAVE")) return false;
+    const bool state = match("DECode:STATe"), protocol = match("DECode:PROTocol");
+    if (!state && !protocol && !match("DECode:RESult") && !match("DECode:DATA") && !match("DECode:SAVE"))
+        return decodeSettingsCommand(c);
+    if (!c.query && (state || protocol)) { decodeSwitch(c, state); return true; }
     DecodeReport r;
     if (!backend_.decodeReport(r)) { error(-113, c.query); return true; }
     if (match("DECode:SAVE")) {
@@ -27,9 +30,9 @@ bool Engine::decodeCommand(const Command &c) {
         else if (const int16_t e = backend_.decodeSave()) error(e);
         return true;
     }
-    if (!c.query) { error(-113); return true; } // Read-only here: the decoder is switched on its own menu.
-    if (match("DECode:STATe")) reply("%u", unsigned(r.enabled));
-    else if (match("DECode:PROTocol")) reply("%s", r.enabled ? r.protocol : "OFF");
+    if (!c.query) { error(-113); return true; } // RESult and DATA are queries only.
+    if (state) reply("%u", unsigned(r.enabled));
+    else if (protocol) reply("%s", r.enabled ? r.protocol : "OFF");
     else if (match("DECode:RESult")) {
         if (!r.result) { error(-230, true); return true; }
         char time[24]; decimal(r.timestampUs, time, sizeof time);

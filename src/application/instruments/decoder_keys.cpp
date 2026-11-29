@@ -81,6 +81,22 @@ void ApplicationController::applyDecoder(const decoding::Settings &settings, uin
     changed(now);
     dataRefresh_ = true;
 }
+// DECode: settings (GitHub #217), the same path as a committed field. An open decoder panel is rebuilt
+// from the settings in force, on the same row where it still has it: a list or number edit in progress
+// there is dropped (the host's change wins, as SYST:POW:TIM's over Settings).
+bool ApplicationController::remoteDecoder(const decoding::Settings &settings, uint32_t now) {
+    if (!settings.valid()) return false;
+    if (settings == prefs_.scope.decoder) return true;
+    applyDecoder(settings, now);
+    if (panel_ != Panel::Decoder) return true;
+    const auto row = decoderEditor_.row(navigator_.row());
+    decoderEditor_ = ui::DecoderProperties(prefs_.scope.decoder);
+    decoderSummary();
+    const unsigned index = decoderEditor_.index(row);
+    navigator_.reset(index < decoderEditor_.count() ? index : 0);
+    view_.properties(decoderEditor_, navigator_);
+    return true;
+}
 // Out of line: its buffers stay out of panelKeys' frame (on the deepest run() chain, test_stack_budget).
 __attribute__((noinline)) void ApplicationController::decoderPanelKeys(uint32_t keys, uint32_t now) {
     const auto key = fieldKeys(keys, decoderEditor_, now);

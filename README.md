@@ -302,7 +302,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 **USB and remote control**
 
 - USBTMC and CDC (virtual COM port) with SCPI commands, working alongside the local UI
-- [SCPI extensions for desktop clients](docs/SCPI_DESKTOP.md) for frame, peak, measurement and file transfers
+- [SCPI extensions for desktop clients](docs/SCPI_DESKTOP.md) for frame, peak, measurement and file transfers, and protocol decoder setup
 - Optional [ESP32-C3 companion for ZT703S](src/esp32c3/README.md) with Wi-Fi and Bluetooth LE SCPI
 - Firmware update from a computer over SCPI: `MMEMory:UPLoad:DATA`, `MMEMory:UPLoad:END?` and
   `SYSTem:RECovery:INSTall` (see Step 2)

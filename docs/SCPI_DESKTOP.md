@@ -135,14 +135,133 @@ A Recovery older than this command stops in its menu instead.
 ## Serial decoder results
 
 Select **UART (TTL)**, **RS-232**, **RS-485** or **DMX512** on the instrument under
-**Analyze → Decoder**. `DEC:PROT?` and `DEC:RES?` report `UART`, `RS232`, `RS485`
-or `DMX512`. The CSV returned by `DEC:DATA?` uses the protocol names `uart`, `rs232`,
+**Analyze → Decoder** or with `DEC:PROT`. [Protocol decoder setup](#protocol-decoder-setup)
+
+`DEC:PROT?` and `DEC:RES?` report `UART`, `RS232`, `RS485` or `DMX512` for these protocols.
+The CSV returned by `DEC:DATA?` uses the protocol names `uart`, `rs232`,
 `rs485` and `dmx512`. The first three use the UART event kinds `uart_data`,
 `uart_break` and `uart_fragment`. DMX512 uses `dmx_packet`, `dmx_break` and
 `dmx_fragment` in a v3 file with four more columns; see
 [DECODER_RS485_DMX512.md](DECODER_RS485_DMX512.md). A `DEC:RES?` status of
 `ac_coupled` means an RS-485 or DMX512 source channel was AC coupled and nothing
 was decoded.
+
+## Protocol decoder setup
+
+The `DEC` commands set up the protocol decoder on the ZT703S and ZT706S. They
+change the same settings as **Analyze → Decoder**, and the instrument saves them
+in the same way. An open decoder menu shows the new values at once. If a value
+was being edited on the instrument at that moment, the edit is discarded.
+
+**Switching the decoder on and off**
+
+| Command | Result |
+| --- | --- |
+| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485` and `DMX512`. |
+| `DEC:PROT OFF` | Switch the decoder off. The protocol and all of its settings are kept. |
+| `DEC:STAT ON\|OFF` | Switch the decoder on with the protocol it last used, or off. `1` and `0` also work. |
+| `DEC:STAT?` | `1` while the decoder is on, `0` while it is off. |
+| `DEC:PROT?` | The protocol name while the decoder is on, `OFF` while it is off. |
+
+- `CANFD` selects the CAN decoder, which reads Classical CAN and CAN FD frames.
+  `DEC:PROT?` then answers `CAN`.
+- When no protocol has ever been selected, `DEC:STAT ON` is refused with error
+  -221. Select a protocol with `DEC:PROT` first.
+- The decoder starts off, with no protocol selected.
+
+**Decoder settings**
+
+Every setting can be changed at any time, also while the decoder is off. Each
+protocol keeps its own settings, and some settings are shared between protocols,
+as on the instrument. A query answers with the value in the units shown. Names
+and keywords are case-insensitive, in their short or long form.
+
+| Command | Range | Default | Used by |
+| --- | --- | --- | --- |
+| `DEC:UART:BAUD <n>` | 50 to 20000000 baud | 115200 | UART, RS-232, RS-485 |
+| `DEC:UART:BITS <n>` | 5 to 9 data bits | 8 | UART, RS-232, RS-485 |
+| `DEC:UART:PAR NONE\|EVEN\|ODD\|MARK\|SPAC` | | `NONE` | UART, RS-232, RS-485 |
+| `DEC:UART:STOP 1\|1.5\|2` | stop bits | `1` | UART, RS-232, RS-485 |
+| `DEC:UART:BITO LSBF\|MSBF` | bit order | `LSBF` | UART, RS-232, RS-485 |
+| `DEC:UART:POL NORM\|INV` | idle high, idle low | `NORM` | UART |
+| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, RS-485 and DMX512 receiver mode |
+| `DEC:RS232:THR <V>` | −25 to 25 V | 0 V | RS-232 |
+| `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512 |
+| `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512 |
+| `DEC:RS485:THR <V>` | −400 to 400 V on CH1 − CH2 | 0 V | RS-485, DMX512 |
+| `DEC:I2C:SDA CHAN1\|CHAN2` | SDA channel, with SCL on the other channel | `CHAN1` | I2C |
+| `DEC:SPI:SCLK CHAN1\|CHAN2` | clock channel, with data on the other channel | `CHAN2` | SPI |
+| `DEC:SPI:MODE <n>` | 0 to 3 | 0 | SPI |
+| `DEC:SPI:BITS <n>` | 4 to 16 bits a word | 8 | SPI |
+| `DEC:SPI:BITO LSBF\|MSBF` | bit order | `MSBF` | SPI |
+| `DEC:SPI:WORD PAUS\|MAN` | a word starts after a pause, or at a set point | `PAUS` | SPI |
+| `DEC:SPI:PAUS <s>` | 1 ns to 100 ms | 10 µs | SPI, `PAUS` mode |
+| `DEC:SPI:POIN <n>` | 0 to 2147483647, the record point of the first word | 0 | SPI, `MAN` mode |
+| `DEC:LIN:BAUD <n>` | 50 to 20000000 baud | 19200 | LIN |
+| `DEC:LIN:CHEC CLAS\|ENH` | checksum | `ENH` | LIN |
+| `DEC:LIN:SOUR CHAN1\|CHAN2` | input channel, the same setting as `DEC:UART:SOUR` | `CHAN1` | LIN |
+| `DEC:LIN:LENG <id>,<bytes>` | ID 0 to 63, 0 to 8 data bytes, 0 for unknown | 8 for IDs 60 and 61, else 0 | LIN |
+| `DEC:LIN:LENG? <id>` | the data bytes of that ID | | LIN |
+| `DEC:CAN:SOUR CHAN1\|CHAN2\|DIFF` | a transceiver's RXD on one channel, or CANH CH1 − CANL CH2 | `CHAN1` | CAN |
+| `DEC:CAN:BITR <n>` | 5000 to 1000000 bit/s, nominal rate | 500000 | CAN |
+| `DEC:CAN:SAMP <%>` | 10 to 90 % in 0.1 % steps | 75.0 | CAN |
+| `DEC:CAN:FD:BITR <n>` | the nominal rate to 10000000 bit/s, CAN FD data phase | 2000000 | CAN |
+| `DEC:CAN:FD:SAMP <%>` | 10 to 90 % in 0.1 % steps | 75.0 | CAN |
+| `DEC:CAN:THR <V>` | −400 to 400 V on CANH − CANL | 0.7 V | CAN, `DIFF` source |
+| `DEC:THR:CHAN1 <V>`, `DEC:THR:CHAN2 <V>` | −400 to 400 V at the probe tip | 1.65 V | Single-ended lines of every protocol except RS-232 |
+| `DEC:HYST:MODE AUTO\|MAN` | Auto uses the signal swing in each record | `AUTO` | All protocols |
+| `DEC:HYST <V>` | 0 to 100 V, total width of the band around the threshold | 0.2 V | `MAN` mode |
+
+- Whole numbers accept the `K`, `M` and `G` suffixes, for example `DEC:UART:BAUD 38.4K`.
+  Voltages accept `V`, `MV` and `UV`, times `S`, `MS`, `US` and `NS`, and
+  percentages `%`.
+- Voltages are set to 1 mV, times to 1 ns and sample points to 0.1 %. A value
+  between two steps is refused.
+- Queries answer with keywords in short form, for example `NORM` or `CHAN2`.
+  Voltages are in volts with three decimals, times in seconds with nine
+  decimals, sample points with one decimal and stop bits as `1`, `1.5` or `2`.
+- DMX512 is fixed at 250 kbaud, 8 data bits, no parity and 2 stop bits. Its
+  source, polarity and differential threshold use the `DEC:RS485` commands.
+- RS-422 is decoded with `RS485`, one direction of the link at a time.
+- RS-232 always decodes with inverted polarity, as the standard defines it.
+- The menu's view, update mode and minimum pulse are not part of these commands.
+
+**Errors**
+
+A refused command changes nothing, and the error goes to the error queue.
+
+| Error | Cause |
+| --- | --- |
+| -104 | The number is malformed or has an unsupported unit. |
+| -108 | A query was sent with a value. Only `DEC:LIN:LENG?` takes one. |
+| -109 | The value is missing. |
+| -113 | The command is unknown. |
+| -221 | Each value is in range but the combination is not, such as a CAN FD data rate below the nominal rate. Also `DEC:STAT ON` with no protocol selected. |
+| -222 | The value is outside its range or between two steps. |
+| -224 | The keyword is unknown. |
+
+For CAN, the CAN FD data rate can never be below the nominal rate. To raise both
+rates, set `DEC:CAN:FD:BITR` first. To lower both, set `DEC:CAN:BITR` first.
+
+**Results after a change**
+
+A change to the active settings hash drops the previous result. On a held
+record, the same record is decoded with the new settings. Until the new result
+is ready, `DEC:RES?` and `DEC:DATA?` answer `NAN` with error -230. `DEC:RES?`
+reports the hash used to decode the record.
+
+An export already in progress keeps its original result and settings during
+framing changes. Turning the decoder off cancels active exports. An in-progress
+`DEC:DATA?` completes the announced block length with zero bytes and queues -230.
+
+RS-422 deck control at 38400 baud, 8 data bits, odd parity and 1 stop bit
+
+```text
+DEC:PROT RS485
+DEC:RS485:SOUR DIFF;POL NORM;THR 0
+DEC:UART:BAUD 38400;BITS 8;PAR ODD;STOP 1
+DEC:RES?
+```
 
 ## Arbitrary waveform
 

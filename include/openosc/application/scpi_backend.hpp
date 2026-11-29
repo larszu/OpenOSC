@@ -28,6 +28,8 @@ public:
     void endSession() override;
     bool frameKey(char *output, size_t capacity) const override;
     bool decodeReport(scpi::DecodeReport &) const override;
+    bool decodeSettings(decoding::Settings &settings) const override;
+    int16_t configureDecode(const decoding::Settings &settings) override;
     uint32_t decodeExport(int16_t &error) override;
     int decodeMeasure(uint32_t ticket, uint32_t &total) override;
     size_t decodeRead(uint32_t ticket, uint8_t *output, size_t capacity) override;

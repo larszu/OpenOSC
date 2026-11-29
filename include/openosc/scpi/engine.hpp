@@ -57,6 +57,10 @@ private:
     bool arbitraryBinary_ = false;
     uint32_t arbitraryRevision_ = 0, arbitraryAt_ = 0, arbitraryBytes_ = 0;
     bool decodeCommand(const Command &command); // DECode: (decode.cpp).
+    // DECode: settings (decode_settings.cpp): the framing nodes, and STATe/PROTocol set (state: STATe).
+    bool decodeSettingsCommand(const Command &command);
+    void decodeSwitch(const Command &command, bool state);
+    void decodeApply(const decoding::Settings &settings); // Valid as a whole (else -221), then the backend's.
     bool systemCommand(const Command &command); // Idle settings and MMEMory: (system.cpp), either profile.
     void endFile();
     // MMEM:DATA?: FatFs read in the foreground only (USB's background pass runs inside FAT writes).

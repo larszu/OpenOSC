@@ -240,7 +240,8 @@ void Engine::dispatch(const Command &c) {
     const bool queryArgument = Header::matches(c.header, "WAVeform:MEASure") || Header::matches(c.header, "WAVeform:ENVelope") ||
                                Header::matches(c.header, "WAVeform:VIEW") ||
                                Header::matches(c.header, "MMEMory:CATalog") ||
-                               Header::matches(c.header, "MMEMory:DATA");
+                               Header::matches(c.header, "MMEMory:DATA") ||
+                               Header::matches(c.header, "DECode:LIN:LENGth");
     if (c.query && *c.argument && !queryArgument) { error(-108,true); return; }
     if (common(c) || systemCommand(c) || uploadCommand(c) || generatorCommand(c) || decodeCommand(c)) return;
     if (backend_.multimeter() ? meterCommand(c) : scopeCommand(c)) return;

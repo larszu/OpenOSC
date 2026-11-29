@@ -7,6 +7,7 @@
 #include "openosc/measurement/dmm/session.hpp"
 #include "openosc/instrument/mode.hpp"
 #include "openosc/data/memory.hpp"
+#include "openosc/decode/settings.hpp"
 #include "openosc/data/performance.hpp"
 #include "openosc/platform/idle_policy.hpp"
 
@@ -28,6 +29,9 @@ struct DecodeReport {
     uint32_t revision = 0;
     uint64_t timestampUs = 0;
 };
+// The protocol's SCPI name (DECode:PROTocol, DECode:RESult?): OFF, UART, I2C, SPI, LIN, CAN, RS232,
+// RS485, DMX512. CAN is the one decoder of Classical CAN and CAN FD (CANFD is taken for it).
+const char *decodeProtocolName(decoding::Protocol protocol);
 // Called only by the foreground dispatcher. A frame remains leased until releaseFrame().
 class Backend {
 public:
@@ -177,6 +181,11 @@ public:
     // it was leased. False: none leased.
     virtual bool frameKey(char *, size_t) const { return false; }
     virtual bool decodeReport(DecodeReport &) const { return false; }
+    // DECode: settings (GitHub #217): the decoder's settings in force (false: no decoder), and new ones,
+    // valid as a whole, applied as a committed field of Analyze > Decoder is (saved, the job and an open
+    // decoder panel follow, a held record decoded again). 0 or the SCPI error.
+    virtual bool decodeSettings(decoding::Settings &) const { return false; }
+    virtual int16_t configureDecode(const decoding::Settings &) { return -113; }
     virtual uint32_t decodeExport(int16_t &error) { error = -113; return 0; }
     virtual int decodeMeasure(uint32_t, uint32_t &) { return -1; }
     virtual size_t decodeRead(uint32_t, uint8_t *, size_t) { return 0; }
