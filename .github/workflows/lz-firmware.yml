@@ -1,0 +1,99 @@
+name: lz firmware
+
+# Builds lz (main of bve/OpenOSC plus the patches carried here) as bve/OpenOSC's build.yml does and
+# keeps the release assets as an artifact. A tag lz-v* also publishes them as a pre-release.
+
+on:
+  push:
+    branches: [lz]
+    tags: ['lz-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'larszu/OpenOSC'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      directory: ${{ steps.packages.outputs.directory }}
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO toolchains
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: platformio-6.1.19-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('platformio.ini', 'src/esp32c3/platformio.ini') }}
+
+      - name: Install build tools
+        run: python -m pip install platformio==6.1.19 esptool==4.11.0
+
+      - name: Check translations and font coverage
+        run: |
+          python scripts/i18n.py check
+          python scripts/build_fonts.py --check
+          python -m unittest discover -s scripts/tests
+
+      - name: Run host unit tests
+        run: |
+          pio test -e native
+          pio test -e native_ui
+
+      - name: Check the main screens in every language
+        run: python scripts/test_ui_screens.py
+
+      - name: Build firmware packages
+        id: packages
+        run: |
+          python scripts/build_firmware.py
+          directory="build/releases/v$(cat VERSION)"
+          (cd "$directory/assets" && sha256sum --check ../SHA256SUMS)
+          cp "$directory/SHA256SUMS" "$directory/assets/SHA256SUMS"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: OpenOSC-lz-firmware
+          path: ${{ steps.packages.outputs.directory }}/assets
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/lz-v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download firmware packages
+        uses: actions/download-artifact@v7
+        with:
+          name: OpenOSC-lz-firmware
+          path: assets
+
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "OpenOSC $GITHUB_REF_NAME (larszu fork, not tested on hardware)" \
+            --notes "bve/OpenOSC main plus the patches carried on branch lz (SCPI firmware upload, bve/OpenOSC#148). Built by lz-firmware; SHA256SUMS lists the checksums. Not tested on hardware."
