@@ -1,7 +1,9 @@
 name: lz firmware
 
 # Builds lz (main of bve/OpenOSC plus the patches carried here) as bve/OpenOSC's build.yml does and
-# keeps the release assets as an artifact. A tag lz-v* also publishes them as a pre-release.
+# keeps the release assets as an artifact. Every build of lz (push, sync, manual run) and every tag
+# lz-v* also publishes them as a pre-release, so the desktop app (larszu/lz-openosc-desk) can offer
+# the lz channel without a GitHub login.
 
 on:
   push:
@@ -77,7 +79,7 @@ jobs:
           retention-days: 30
 
   release:
-    if: startsWith(github.ref, 'refs/tags/lz-v')
+    if: startsWith(github.ref, 'refs/tags/lz-v') || github.ref == 'refs/heads/lz'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -94,6 +96,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "OpenOSC $GITHUB_REF_NAME (larszu fork, not tested on hardware)" \
-            --notes "bve/OpenOSC main plus the patches carried on branch lz (SCPI firmware upload, bve/OpenOSC#148). Built by lz-firmware; SHA256SUMS lists the checksums. Not tested on hardware."
+          version=$(ls assets/OpenOSC-Firmware-ZT703S-v*.OSC | sed -E 's/.*-v([0-9.]+)\.OSC/\1/')
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="lz-v${version}-${GITHUB_SHA::7}"; fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$tag exists"; exit 0; fi
+          {
+            echo "bve/OpenOSC main plus the patches carried on branch lz (SCPI firmware upload, bve/OpenOSC#148). Commit ${GITHUB_SHA::7}. **Not tested on hardware.**"
+            echo
+            echo "## SHA-256"
+            echo
+            echo '```'
+            cat assets/SHA256SUMS
+            echo '```'
+          } > notes.md
+          gh release create "$tag" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "OpenOSC ${version} lz ${GITHUB_SHA::7} (larszu fork, not tested on hardware)" --notes-file notes.md
