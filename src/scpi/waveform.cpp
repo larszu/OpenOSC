@@ -170,7 +170,7 @@ bool Engine::prepareBlock(const scope::FrameMetadata &m, bool preview) {
         previewOwner = this;
         measureUntil = now_ + MeasureMs;
         waveStage_ = measureStorage;
-    } else if (peakStream_ && !(waveStage_ = claimStage(this))) {
+    } else if (peakStream_ && !(waveStage_ = claimStage(this))) { // Both stages in use (output streams, an upload block).
         error(-200, true); return false;
     }
     return true;

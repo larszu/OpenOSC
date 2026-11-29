@@ -21,9 +21,6 @@ public:
     const char* error() const { return error_; }
 private:
     bool validateFile(FIL& file);
-    bool readPackage(FIL& file, uint32_t bytes);
-    bool checkPayload(FIL& file);
-    bool checkResources(FIL& file);
     bool fail(const char* message);
     Display& screen_;
     ImageHeader image_{};

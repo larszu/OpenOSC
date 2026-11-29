@@ -88,6 +88,7 @@ void FileStorage::close() {
         --storage::openReaders;
         --storage::screenshotReaders;
         --storage::captureReaders;
+        --storage::updateReaders;
     }
     if (staged_) f_unlink(Stage);
     download_ = upload_ = openDirectory_ = staged_ = false;
@@ -184,6 +185,7 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
         ++storage::openReaders;
         ++storage::screenshotReaders;
         ++storage::captureReaders;
+        ++storage::updateReaders;
         put32(reply.data + 2, uint32_t(f_size(&file_)));
         reply.size = 6;
         return Status::Ok;

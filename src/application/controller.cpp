@@ -167,6 +167,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
 #endif
         serviceRecovery(now);
         serviceFonts(now);
+        upload_.service();
         if (uiReady_) {
             view_.usbConnected(usb.connected());
             view_.uptime(data_.nowUs());
