@@ -1,0 +1,93 @@
+name: Upstream sync
+
+# Branch layout of larszu/OpenOSC: main mirrors bve/OpenOSC main (fast-forward only, never a commit of
+# its own); lz (the default branch) is main plus these lz workflows only. Daily, and on demand: main
+# moves to bve/OpenOSC main, then main is merged into lz. A clean merge is pushed (and lz-firmware runs
+# on it); a conflict pushes nothing and opens or updates the issue "Upstream sync conflict".
+#
+# GITHUB_TOKEN may not push commits that change files in .github/workflows. When upstream changes one,
+# the push fails until the repository secret LZ_SYNC_TOKEN holds a token with the "workflow" scope.
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency: lz-sync
+
+jobs:
+  sync:
+    if: github.repository == 'larszu/OpenOSC'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: Upstream sync conflict
+    steps:
+      - name: Check out lz
+        uses: actions/checkout@v7
+        with:
+          ref: lz
+          fetch-depth: 0
+          token: ${{ secrets.LZ_SYNC_TOKEN || github.token }}
+
+      - name: Fast-forward main to bve/OpenOSC main
+        run: |
+          git remote add upstream https://github.com/bve/OpenOSC.git
+          git fetch --no-tags upstream main
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor origin/main upstream/main; then
+            echo "::error::main has commits that bve/OpenOSC main does not have: not a mirror any more."
+            exit 1
+          fi
+          git push origin upstream/main:refs/heads/main
+
+      - name: Merge main into lz
+        id: merge
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          before=$(git rev-parse HEAD)
+          if git merge --no-edit -m "Merge bve/OpenOSC main into lz" upstream/main; then
+            echo "conflict=false" >> "$GITHUB_OUTPUT"
+            if [ "$(git rev-parse HEAD)" != "$before" ]; then
+              git push origin HEAD:refs/heads/lz
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            git diff --name-only --diff-filter=U > conflicts.txt
+            git merge --abort
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the merged lz
+        if: steps.merge.outputs.pushed == 'true'
+        run: gh workflow run lz-firmware.yml --repo "$GITHUB_REPOSITORY" --ref lz
+
+      - name: Report the conflict
+        if: steps.merge.outputs.conflict == 'true'
+        run: |
+          {
+            echo "Merging bve/OpenOSC main ($(git rev-parse --short upstream/main)) into lz ($(git rev-parse --short HEAD)) conflicts. Nothing was pushed to lz; main was fast-forwarded."
+            echo
+            echo "Files:"
+            sed 's/^/- `/; s/$/`/' conflicts.txt
+            echo
+            echo "Resolve locally: \`git fetch fork && git checkout lz && git merge fork/main\`, then push lz."
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > body.md
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number,title \
+                   --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file body.md
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "Still conflicting at upstream $(git rev-parse --short upstream/main)."
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file body.md
+          fi
+          exit 1
