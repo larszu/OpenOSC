@@ -64,12 +64,27 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         }
 #endif
         return std::strcmp(req->uri, "/") ? ota::updateStatus(req, "application") :
-            web::settings(req, network_.wifiPower(), network_.developmentAllowed(), network_.developmentEnabled());
+            web::settings(req, network_.wifiPower(), network_.developmentAllowed(), network_.developmentEnabled(),
+                          swdReady_.load(), swdFailed_.load());
     }
     if (!httpSameOrigin(req)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid origin");
     if (!std::strcmp(req->uri, "/files")) return serveFiles(req, files_);
     if (!std::strcmp(req->uri, "/update")) return update(req, false);
     if (!std::strcmp(req->uri, "/update/recovery")) return update(req, true);
+    if (!std::strcmp(req->uri, "/swd")) {
+        if (req->content_len) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unexpected request body");
+        if (!network_.developmentEnabled()) {
+            httpd_resp_set_status(req, "403 Forbidden");
+            return httpd_resp_sendstr(req, "Enable Development Mode before starting Wireless SWD.");
+        }
+        if (!swdReady_.load() || !network_.canSubmit()) {
+            httpd_resp_set_status(req, "409 Conflict");
+            return httpd_resp_sendstr(req, "GPIO link is busy. Use Wireless SWD on the instrument or retry when the link is idle.");
+        }
+        const auto sent = web::accepted(req, "Connecting to the target. Use the Wireless SWD port (TCP 4441).", "services");
+        if (sent == ESP_OK) network_.submit({PortalRequest::Action::StartSwd});
+        return sent;
+    }
     const bool development = !std::strcmp(req->uri, "/development");
     if (development && !network_.developmentAllowed()) {
         httpd_resp_set_status(req, "403 Forbidden");
@@ -162,11 +177,12 @@ esp_err_t Portal::update(httpd_req_t *req, bool recovery) {
     ota::restartOnNetwork();
 }
 
-void Portal::poll(bool up) {
+void Portal::poll(bool up, bool swdReady) {
+    swdReady_.store(up && swdReady);
     if (!up) { stop(); return; }
     if (server_) return;
     static constexpr const char *Paths[] = {
-        "/", "/mode", "/join", "/services", "/development", "/time", "/tx-power", "/ap-password", "/files", "/update", "/update/recovery", "/update/status",
+        "/", "/mode", "/join", "/services", "/development", "/swd", "/time", "/tx-power", "/ap-password", "/files", "/update", "/update/recovery", "/update/status",
 #if OPENOSC_PANEL_BUNDLE
         "/panel", "/panel/", "/panel/download",
 #endif
@@ -196,6 +212,7 @@ void Portal::poll(bool up) {
     files_.online(true);
 }
 void Portal::stop() {
+    swdReady_.store(false);
     if (server_) {
         files_.online(false);
         httpd_stop(server_);

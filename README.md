@@ -5,6 +5,7 @@
 [![ZT706S firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ZT706S&label=ZT706S%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
 [![Latest release](https://img.shields.io/github/v/release/bve/OpenOSC?style=plastic)](https://github.com/bve/OpenOSC/releases/latest)
 [![GitHub stars](https://img.shields.io/github/stars/bve/OpenOSC?style=plastic)](https://github.com/bve/OpenOSC/stargazers)
+[![Trending on Trendoday](https://trendoday.com/badge/github/repo/bve/openosc.svg)](https://trendoday.com/github/repo/bve/openosc)
 <a href="https://upstar.dev/r/bve/OpenOSC"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/bve/OpenOSC/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/bve/OpenOSC/rank-card.svg" width="250" height="55"></picture></a>
 <a href="https://upstar.dev/t/embedded/week/2026-11-23"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/bve/OpenOSC/award/embedded-dark.svg"><img alt="Upstar: #3 Riser Of The Week in Embedded, November 23–29, 2026" src="https://upstar.dev/badge/bve/OpenOSC/award/embedded.svg" width="250" height="55"></picture></a>
 
@@ -164,246 +165,43 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 
 **Oscilloscope**
 
-- Two channels, 20 mV/div to 10 V/div, timebase from 10 ns/div to 20 s/div
-- Trigger modes Auto, Normal and Single, with adjustable pre/post-trigger position and Center trigger.
-  Tap **F3** to select Trigger and use Left/Right to adjust pretrigger. Tap **F3** again to cycle modes.
-  The Trigger menu supports Edge, Pulse width, Runt, Rise/fall time and Video (PAL/SECAM and NTSC sync). [Trigger setup](docs/SCOPE_TRIGGERS.md)
-  Hold **F3** to set the trigger level to the signal midpoint and pretrigger to 50%. Pan with **F2**
-- Continuous Roll mode for slow timebases (200 ms/div and slower)
-- Enable addition or subtraction under **Analyze → Display → View → MATH**. With both inputs enabled,
-  tap **F1** or **F2** to cycle through CH1, CH2 and MATH. On F1, Up/Down steps through the same V/div
-  presets as the input channels, with extra steps for digital zoom. The scale uses the probe ratio of the
-  first input in the MATH expression. On F2, Up/Down moves the trace vertically. The **MATH coupling**
-  setting can remove the visible trace's mean.
-  **Home view** restores the default scale and centre.
-- Record memory from 64K to 512K points across enabled channels. The record overview shows the
-  budget used for the displayed capture. A label such as `<512K` means the capture plan reserves part
-  of that budget, for example as DMA headroom at the fastest sample rates. The prefix depends on the
-  plan only, so it stays steady while the settings stay the same. **Analyze → Acquisition → Captured**
-  shows the exact number of points per channel in the displayed record.
-- In the default **Quick** profile, tap **AUTO** to start Auto Setup or cancel it in progress.
-  Hold **AUTO** for 2 s in Y-T to open **Zoom & Pan**. Up/Down zoom the view, Left/Right pan, and
-  **F4** returns to the previous card. The **Classic** profile uses a tap to reset pan and a hold to
-  start Auto Setup. Choose the profile and the **F2**/**F4** hold actions in **Settings → Display → Scope shortcuts**.
-  Auto Setup can centre a signal with a DC offset and use its peak-to-peak span to choose V/div.
-  Enable **Keep zoom** there to preserve the horizontal zoom after Auto Setup or a time/div change in HOLD.
-  Auto Setup still centres the pan, and holding **F2** explicitly resets zoom and pan.
-- Hold **F1** to choose the selected channel's probe ratio, including 20:1, 200:1 and 10000:1 (**X10K** on the Position card).
-  Hold **F2** for Home view or Reset zoom & pan. Hold **F4** to open the assigned editor.
-  Returning from the Cursor settings shortcut selects the first enabled cursor for arrow-key control
-- Configurable on-screen measurements, two per channel in the footer, time and level cursors
-- **Settings → Display → Swap CH1/CH2** exchanges the on-screen channel labels, colors and
-  measurement columns. It defaults to Off. The Channel and Trigger menus show both numbers when swapped.
-  Capture, SCPI, calibration and decoder wiring use the physical input numbers.
-- Hardware frequency counter with an averaged on-screen overlay. Under **Analyze → Display →
-  Frequency counter**, **Decimals** selects Auto (default) or 2–6 decimal places for settled counts in the overlay
-  and FC measurement. The footer shows the latest count and uses fewer places if space is tight. The counting
-  mode determines the measurement resolution.
-  **Timed edges** improves the resolution of slow CH1 signals and
-  **Trace f (~)** can show an estimate from the waveform when the comparator counts zero edges.
-  Under **Analyze → Measurements**, **Short window f/T** can use a recent hardware count when the
-  measurement window is too short to resolve frequency and period. These options are off by default.
-- XY, MATH and reference waveforms; sin(x)/x and spline interpolation, fading or infinite persistence, Glow
-- Per-channel waveform density (**Channel → Density**) in Y-T and Y-T+FFT. Choose **Colors** to show
-  rare paths in cooler colors and frequent paths in warmer colors, or **Mono** with a selectable color.
-  Density defaults to **Off**. Its history follows **Analyze → Display → History → Persistence**.
-  Density uses a 1 s history with Persistence Off. **Infinite** keeps every observed path, and
-  **Clear history and reference** starts a new accumulation
-- Grid brightness (**Analyze → Display → View → Grid brightness**, 0–100 %) and a separate trace
-  brightness for CH1 and CH2 (**Channel → Trace brightness**, 10–100 %). Both dim towards the plot
-  background on dark and light schemes. Trace brightness also applies to Peak Hold, Persistence, Glow,
-  X-Y (CH1) and Density. Channel colors, labels and markers keep full contrast
-- **Analyze → Display → View → Square grid** fits 10 × 5 square divisions in Y-T, X-Y and Y-T+FFT.
-  Y-T shows ten time divisions and a vertical span of five times the selected V/div. The default
-  is the 10 × 8 grid. The separate FFT view keeps its own grid.
-- FFT up to 2048 points with four window functions, dBFS or linear scale. Enable **FFT full rate**
-  under **Analyze → Display → FFT** to analyze 2048 consecutive samples at the record's own rate
-  and show frequencies up to half that rate. The window follows the record's trigger or trigger
-  position marker, falls back to its middle, and takes the newest samples in Roll. The record map
-  marks the analyzed interval. Full rate is off by default, which keeps the finer bin spacing of
-  the decimated whole-record FFT. The **Pk** readout shows the strongest tone that stands clear of
-  the noise and of the window's spread around DC. It shows -- when the strongest content is below
-  the resolution (under about two bins, three with Blackman), even beside a weaker resolved tone:
-  choose a longer timebase.
-- Protocol decoders (**Analyze → Decoder**): UART (TTL), RS-232 and RS-485 with autobaud, DMX512, I²C, SPI, LIN, CAN and ISO CAN FD.
-  Waveform with annotations, split or table view and event detail. **Decoder → Save CSV** exports the
-  completed decode to `/openosc/DECODE`.
-
-  Select the RX channel and use DC coupling. **UART (TTL)** defaults to high idle with a 1.65 V
-  threshold and also works on the logic side of an RS-232 transceiver. **RS-232** uses negative
-  idle and a separate threshold that defaults to 0 V. At that threshold, Auto hysteresis is at
-  least 3 V wide (±1.5 V), which rejects noise near 0 V on an idle or unconnected input. Both modes
-  share the baud rate, data bits, parity, stop bits and bit order.
-
-  **RS-485** and **DMX512** decode the pair as CH1 − CH2 (Data+ on CH1, Data− on CH2, both DC
-  coupled) against their own threshold, 0 V by default, with a Polarity choice for a pair wired
-  the other way round. A receiver's logic output on one channel also works. RS-485 uses the UART
-  framing settings; DMX512 checks BREAK and MAB against ANSI E1.11 and shows the START code and
-  each slot. See [RS-485 and DMX512 decoding](docs/DECODER_RS485_DMX512.md) for safe probe
-  connection and record requirements.
-- Bode analyzer (**Analyze → Bode (FRA)**): gain and phase of a circuit against frequency with the
-  built-in generator, cursors, −3 dB corner `fc` for low-pass and high-pass responses,
-  cutoffs `f1` and `f2` with measured center `f0` for band-pass and notch responses,
-  bandwidth, gain and phase margins, CSV export
-- Zero and gain calibration of both channels, stored as files and never written to the factory calibration
-- Selectable performance profiles: 200/100, 280/140 and 360/90 (core MHz / MS/s per channel),
-  switched instantly without a restart
-- CH1 interleave over both ADCs, up to 280 MS/s on CH1 alone. Both models offer Off, On and Auto.
-  On the ZT703S, interleave is experimental, with on-device offset and gain/timing calibration.
-  Its Auto mode follows the MKR rule: CH1 alone at 10 or 25 ns/div on the 200 and 280 MHz profiles,
-  except in Roll or while the generator streams from the DAC. On interleaves CH1 alone at every timebase
-  and profile. The ZT703S defaults to Off and the ZT706S to Auto (the stock rule)
-- Save waveforms to `/openosc/CAPTURES` from **Analyze** with **Save waveform CSV.gz** or
-  **Save waveform RAW.gz**. Both use streaming gzip compression. Decompress the file on a
-  computer to recover the CSV or RAW data. OpenOSC checks free space as it writes compressed
-  bytes and removes the temporary file if the save runs out of space.
-- **Settings → Files & USB → Waveforms** lists the saved waveforms with their sizes. F3 deletes
-  the selected file after a confirmation. **Clear waveforms** deletes every waveform after a
-  confirmation, and F4 stops it part way. Both cover files in `/openosc/CAPTURES` ending in
-  `.CSV`, `.RAW`, `.CSV.GZ` or `.RAW.GZ` in any letter case, including plain exports from
-  earlier firmware. Finish any waveform saves or USB downloads before deleting waveforms.
+- Two channels, up to 512K points, selectable performance profiles and CH1 interleave up to 280 MS/s (experimental on ZT703S)
+- Auto Setup, Roll, zoom and pan, channel calibration, and edge, pulse-width, runt, rise/fall and video triggering
+- Measurements, cursors, a hardware frequency counter, XY, MATH, FFT, reference traces, persistence and waveform density
+- UART, RS-232, RS-485, DMX512, I²C, SPI, LIN, CAN and ISO CAN FD decoding with CSV export
+- Bode analysis with gain, phase and stability margins
+- Compressed CSV and RAW waveform export and on-device file management
 
 **Multimeter**
 
-- DC/AC voltage, millivolts, DC/AC current and milliamps, resistance, continuity, diode, capacitance
-- Thermocouple temperature in °C or °F for types B, E, J, K, N, R, S, and T. Choose the type in **Measurement → Thermocouple type** (K by default). In **Measurement → Junction source**, choose **Manual** (25 °C by default), **MCU at startup**, or **MCU live**. The startup option holds the die temperature captured when the firmware launches. The live option updates it about once a second. As the instrument warms up, die temperature can diverge from the temperature at the thermocouple terminals.
-- Auto and manual ranges (the AUTO/RANGE key works as in the stock firmware) and REL
-- HOLD modes (**MENU → Measurement → Hold**): Manual, Delayed (after a countdown), Stable (waits
-  for a stable reading) and Auto (holds every new stable reading)
-- Statistics, trend chart and CSV logging. MIN, MAX and AVG stay visible during OL. Accumulation
-  resumes with the next valid reading in the same measurement context, including after an AUTO
-  range change. A function change, REL and **Reset statistics** start a new period.
-  An OL reading breaks the live trend curve.
-  **MENU → Display → Statistics** shows the current reading in large digits with MIN/MAX/AVG below it.
-  It is offered only while the **Statistics** setting is off; with it on, Primary already shows them.
-- Resistance and capacitance use Ω, kΩ, MΩ and pF, nF, µF on the display, including for REL
-  and MIN/MAX/AVG. The displayed precision follows the meter resolution. For example,
-  0.6700 MΩ appears as 670.0 kΩ, 0.090 nF as 90 pF, and 22.00 mF as 22000 µF. **Range** shows
-  the meter's range limit in its own unit, so a 90 pF reading on the 9.999 nF range shows
-  `Range 9.999 nF` with the reading in pF.
-- **Settings → Display → Reading digits size** sets the digital reading layout. **Normal** puts the
-  unit to the right on the same line. **Large** (default) puts it above the digits at the right edge,
-  which leaves the full width for the reading. MIN, MAX and AVG omit the unit when all three use
-  the main reading's unit. OL appears centred without a unit.
-- **Settings → Display → DMM: remember function** (default Off) makes F1–F4 return to the function last
-  used in that key's group. For example, after Diode on F2 and then V on F1, F2 selects Diode again
-  instead of Resistance. Once the new function is shown, pressing the same key steps through its group.
-  Functions are remembered from power-on. On the ZT706S, AC V.F.C. comes back as V AC.
-- Session logging without a PC (**MENU → Measurement → Session log**): interval rows (count, min, max
-  and average of the readings in each interval) or event records (a new record whenever the reading
-  leaves a percentage band), stopped manually, at a set duration or when you leave the multimeter.
-  Saved sessions open on the device as a trend with a cursor, zoom and pan, and stay CSV files in
-  `/openosc/LOGS`. See [DMM session logging](docs/DMM_SESSION_LOGGING.md)
-- Ampere-hour counter in DC current (A and mA): the signed charge since the function was selected,
-  shown as mAh or Ah beside the range. It counts while the readings are valid and arrive at most 2 s
-  apart (an overload, the meter's own HOLD or REL, a lost or corrupted reading, or a longer gap pauses
-  it, with nothing estimated for the missing time). Manual HOLD and REL change only the display. A
-  confirmed switch to another function or entering the multimeter screen resets it; a range change or
-  a repeated selection of the same function keeps it.
-- Large 72/80 px reading when the bar graph and statistics are off
-- Bar graph labels follow the active range in measurement units. The 2.5 V range runs from 0 to 2.5 V
-  in 0.5 V steps. Each notch extends below the bar and lines up with its scale value. The analog dial
-  labels its scale in the reading's unit. On both the bar and the dial, ranges that end below the
-  meter's counts, such as 1000 V DC, 750 V AC and 10 A, reach full scale at the end of the range.
-  **MENU → Bar scale unit** shows or hides the unit after the bar's last number. It is on by default.
+- AC/DC voltage and current, resistance, continuity, diode, capacitance and thermocouple temperature
+- Auto and manual ranging, REL, four HOLD modes, statistics, trend chart, bar graph and analog dial
+- On-device CSV session logging and ampere-hour counting
 
 **Signal generator**
 
-- Six waveforms: sine, square, triangle, half sine, positive sine and sawtooth
-- Digit-by-digit frequency entry; duty cycle for square
-- Keeps running in the background while you use the oscilloscope or the multimeter
-- Output is OFF after power-on by default, or restores its last state
-  (**Settings → Device → Power → Generator at startup**)
-- Rearrangeable screen (**Settings → Display → Generator layout**)
-- ZT703S: square output as in the stock firmware (DAC below 1 kHz, PWM from 1 kHz) or PWM
-  always; Reference 1 kHz preset
-- [Arbitrary waveform playback](docs/AWG.md) from CSV or binary SCPI/VISA, with 2 to 1024 points on
-  the ZT703S and 20 to 255 points on the ZT706S. Test coverage for ZT706S is limited to host checks.
-- ZT706S: its external generator module, up to 10 MHz
+- Six built-in waveforms, adjustable square-wave duty cycle and [arbitrary waveform playback](docs/AWG.md)
+- Background output in Scope and DMM with configurable startup behavior
 
 **USB and remote control**
 
-- USBTMC and CDC (virtual COM port) with SCPI commands, working alongside the local UI
-- [SCPI extensions for desktop clients](docs/SCPI_DESKTOP.md) for frame, peak, measurement and file transfers, and protocol decoder setup
-- Optional [ESP32-C3 companion for ZT703S](src/esp32c3/README.md) with Wi-Fi and Bluetooth LE SCPI
-- Firmware updates over USB SCPI with [USB CDC or USBTMC](docs/SCPI_DESKTOP.md)
-- Compatible command profiles for Rigol DS oscilloscopes and the OWON XDM1041 multimeter, so
-  existing PC software such as ngscopeclient can talk to the device
-- [Fyfar](https://github.com/Fyfar) built a web app for the oscilloscope, multimeter, signal generator
-  and Bode analyzer.
-  It connects over USB via Web Serial. [OpenOSC Panel](https://github.com/Fyfar/openosc-panel)
-- [Flavio Morsoletto (fletto2)](https://github.com/fletto2) built a desktop app for Windows, macOS and
-  Linux with a live oscilloscope view and multimeter and generator panels. It uses OpenOSC's
-  desktop SCPI extensions over USB. [zoyi_gui](https://github.com/fletto2/zoyi_gui)
-- `SYSTem:KEY <name>[,<ms>]` presses a panel key through the real input path: `F1`..`F4`, `MENU`, `UP`,
-  `DOWN`, `LEFT`, `RIGHT`, `MODE`, `HOLD`, `AUTO`, `REL`, held for `<ms>` (default 100, 30 to 10000);
-  `*OPC?` answers when the key is released and its press has been handled. The long press (1 s; 2 s
-  for `AUTO` and `REL`) counts from the debounced press, about 26 ms in, so `F1,1000` is still a short
-  press. `AUTO` on the multimeter screen acts from 52 ms held. As on the panel, `REL` held longer than
-  **Settings → Device → Power → Power-off hold**, counted from the start of the press, powers the device
-  off, and `MODE` switching the instrument mode reconnects USB, so the reply is lost
-- USB Remote mode: the PC controls the device while the screen keeps showing live data
-- USB data works only in the 200/100 performance profile. Connect directly to a PC port:
-  disconnects are known, especially through USB hubs.
-- **Settings → Files & USB → USB controller** offers Enabled (default), Disabled and Auto.
-  Auto tries at startup or when the USB power signal rises. Without a computer, it turns the
-  controller off after 5 s on the bus. An attach that needs to pause acquisition can wait up to
-  30 s. While the power signal stays high, Auto retries after 30 s, 60 s and then every 2 min.
-  Choosing Auto with the controller already off starts that schedule at 30 s. A detected
-  computer keeps the controller on while the power signal is high, including during suspend.
-  The controller turns off when both the power signal and host have been absent for 5 s.
-  USB Remote is available while the controller is attached and keeps it on during the session.
-- Firmware released before USB Auto treats `"controller": "auto"` as invalid and loads defaults
-  or an earlier settings copy. To keep settings when downgrading, select Enabled or Disabled
-  and save with a normal restart before installing the older firmware.
+- USBTMC and USB CDC with SCPI, live remote control and firmware updates in the 200/100 performance profile
+- Selectable USB controller modes with automatic activation
+- Rigol DS and OWON XDM1041 command profiles and [desktop SCPI extensions](docs/SCPI_DESKTOP.md)
+- Web and desktop clients from contributors. [OpenOSC Panel](https://github.com/Fyfar/openosc-panel) · [zoyi_gui](https://github.com/fletto2/zoyi_gui)
+- Wi-Fi and Bluetooth LE SCPI with the optional [ESP32-C3 companion for ZT703S](src/esp32c3/README.md)
 
 **Interface and files**
 
-- LVGL-based user interface in English, Simplified Chinese, Russian and Spanish. Choose it in
-  **Settings → Language**; it applies at once and is saved with the settings. Recovery stays in
-  English. [Translating OpenOSC](docs/TRANSLATING.md)
-- English is built into the firmware, together with each language's own name in
-  **Settings → Language**. The other glyphs of Simplified Chinese, Russian and Spanish (Cyrillic,
-  accented letters, ideographs) form a font pack in the firmware `.OSC`. Recovery installs it to
-  `/openosc/FONTS/LNG-XXXXXXXX.FNT` on the storage drive. If one of these languages is selected and the
-  pack is unavailable, the firmware uses English and shows a notice. Reinstalling the firmware `.OSC`
-  in Recovery restores the pack.
-- The Settings header shows the time since the firmware started (hours, minutes and seconds)
-- Rearrangeable screens: on the oscilloscope, choose the order of the waveform, the measurements
-  and the soft-keys (**Analyze → Layout**); on the multimeter, the order of the reading, the
-  statistics/bar/trend, the dial and the soft-keys (**MENU → Layout**). Soft-keys are at the
-  bottom by default, in the same order as the physical F1–F4 keys
-- The labels above F1–F4 always show what each key does right now; in menus they stay at the
-  bottom, right above the keys
-- **Settings → Display → Left key in menus** defaults to Back. Step selects the previous choice
-  or switches a toggle off. In an open choice list, Left and Right move one item without wrapping.
-  F4 goes back or cancels an edit.
-- **Settings → Display → Menu contrast** defaults to Theme. High contrast gives menus black
-  backgrounds, white text and a distinct selection highlight across all instruments.
-- Oscilloscope color schemes (**Analyze → Colors**): Current, High contrast, Daylight and Amber,
-  plus custom RGB colors for individual elements. Multimeter looks: Custom and Hybrid
-- Lossless PNG screenshots with a built-in viewer that also opens earlier BMP screenshots
-- Settings and the color theme are stored as JSON files on the external SPI Flash and saved when
-  you switch the device off, restart it or enter Recovery. The microcontroller's internal Flash
-  holds only the firmware. You can edit the files from a computer; a damaged settings file is
-  restored from its previous version or from a copy in `/openosc/SETCOPY/`.
-- Hold-to-power-off with a progress bar
-- **Settings → Device → Power → Wake on measurement** offers Off (default), DMM, Scope and Both.
-  A qualifying event restores the backlight and restarts the idle power-off timer. The DMM
-  responds to a change of at least 10% of full scale within the same range. A range change sets a
-  new reference, and dedicated millivolt modes are excluded. The scope responds to a new live
-  record with a genuine trigger in Auto, Normal or Single.
-- Hardware watchdog in both the firmware and Recovery: a hang or a crash restarts the device
+- English, Simplified Chinese, Russian and Spanish, with customizable layouts, color schemes and high-contrast menus
+- PNG screenshots with a built-in viewer and editable JSON settings
+- Device uptime, wake on measurement, hold-to-power-off and watchdog restart
 
 **Recovery bootloader**
 
-- Shows the device storage as a USB drive and installs firmware from `/openosc/UPDATE/`
-- Accepts `.OSC` packages and raw `.bin` images; verifies the board model and CRC before erasing
-- Copies the font pack of an `.OSC` to the storage drive and checks it before the firmware is erased
-- Shows the factory calibration data and its format (long or compact) and can save a copy of the
-  factory Flash block
-- Checks and repairs the FAT file system, and can format the storage drive
-- Opens automatically if the main firmware is missing or invalid
+- USB mass storage, firmware installation and package verification
+- FAT check, repair and format, calibration viewer and factory-block backup
+- Automatic startup when the main firmware is missing or invalid
 
 ## How it works
 

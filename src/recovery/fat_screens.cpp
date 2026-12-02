@@ -2,10 +2,13 @@
 
 namespace openosc {
 void RecoveryScreens::fatReport(const fat::Report& r) {
-    frame("FAT CHECK REPORT", r.blocked() || !r.fixes() ? "MENU=RETURN  F4=BACK" : "MENU=REPAIR OPTIONS  F4=BACK");
+    const bool restore = r.blocked() && r.mirrorRestorable;
+    frame("FAT CHECK REPORT", restore ? "MENU=RESTORE OPTIONS  F4=BACK"
+                              : r.blocked() || !r.fixes() ? "MENU=RETURN  F4=BACK" : "MENU=REPAIR OPTIONS  F4=BACK");
     screen_.text(8, 36, "FAT:"); screen_.number(38, 36, r.bits);
-    screen_.text(84, 36, r.blocked() ? "REPAIR ON PC REQUIRED" : r.fixes() ? "REPAIR AVAILABLE" : "CLEAN",
-                 r.blocked() ? Display::Red : r.fixes() ? Display::Cyan : Display::Green);
+    screen_.text(84, 36, restore ? "FAT COPY RESTORE AVAILABLE" : r.blocked() ? "REPAIR ON PC REQUIRED"
+                         : r.fixes() ? "REPAIR AVAILABLE" : "CLEAN",
+                 restore ? Display::Cyan : r.blocked() ? Display::Red : r.fixes() ? Display::Cyan : Display::Green);
     const char* labels[] = {"FILES / DIRECTORIES:", "ERASED DIRECTORY ENTRIES:", "UNLINKED CLUSTERS:",
                            "CHAIN / ENTRY ERRORS:", "FAT COPY MISMATCHES:", "METADATA FIXES:", "FREE CLUSTERS:"};
     const uint32_t values[] = {r.files, r.erasedEntries, r.lostClusters, r.chainErrors + r.invalidEntries,
@@ -22,6 +25,13 @@ void RecoveryScreens::fatRepairConfirm(const fat::Report& r, bool yes) {
     screen_.text(8, 64, "UNLINKED CLUSTERS:"); screen_.number(122, 64, r.lostClusters);
     screen_.text(8, 84, "UNLINKED DATA WILL BE FREED.", Display::Red);
     screen_.text(8, 104, "KEEP POWER ON UNTIL COMPLETE.");
+    screen_.present();
+}
+void RecoveryScreens::fatMirrorConfirm(const fat::Report& r, bool yes) {
+    confirm("RESTORE FAT COPY?", "ERASED FAT SECTORS WILL BE REWRITTEN.", yes);
+    screen_.text(8, 64, "ERASED FAT SECTORS:"); screen_.number(128, 64, r.erasedFatSectors);
+    screen_.text(8, 84, "EACH IS COPIED FROM THE INTACT FAT COPY.");
+    screen_.text(8, 104, "KEEP POWER ON UNTIL COMPLETE.", Display::Red);
     screen_.present();
 }
 void RecoveryScreens::fatFormatConfirm(bool yes) {

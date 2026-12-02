@@ -40,7 +40,10 @@ void RecoveryController::drawConfirm() {
         views_.confirm(updated_ ? "UPDATE COMPLETE. START APPLICATION?" : "START APPLICATION?", update_.image().version, yes_); break;
     case Action::PowerOff:
         views_.confirm("POWER OFF?", "ALL DISK OPERATIONS ARE COMPLETE", yes_); break;
-    case Action::CheckFat: views_.fatRepairConfirm(fatCheck_.report(), yes_); break;
+    case Action::CheckFat:
+        if (mirrorRestore_) views_.fatMirrorConfirm(fatCheck_.report(), yes_);
+        else views_.fatRepairConfirm(fatCheck_.report(), yes_);
+        break;
     case Action::Format: views_.fatFormatConfirm(yes_); break;
     case Action::Calibration: case Action::Count: break;
     }

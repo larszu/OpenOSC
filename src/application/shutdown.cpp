@@ -13,6 +13,7 @@
 #include "openosc/ui/editors/confirmation.hpp"
 #include "openosc/usb/instrument_usb.hpp"
 #if defined(__arm__)
+#include "openosc/companion/file_storage.hpp"
 #include "openosc/companion/link.hpp"
 #endif
 
@@ -35,12 +36,17 @@ public:
     // Every background file user ends before the saves and the unmount: an unfinished decoded or FRA CSV or an
     // open firmware upload is closed and its .TMP removed now (its export ended), so nothing writes the volume
     // after it.
-    void prepare() override {
+    bool prepare() override {
         a_.imageReader_.cancel(); a_.images_.cancelClear(); a_.upload_.cancel();
         a_.closeCaptures();
         a_.closeSessions(false);
         a_.closeAwgFiles(false);
         cancelCsvFiles();
+#if defined(__arm__)
+        return companion::suspendFileStorage();
+#else
+        return true;
+#endif
     }
     bool screenshotBusy() override { return a_.shots_.busy(); }
     void cancelScreenshot() override { a_.shots_.cancel(); }

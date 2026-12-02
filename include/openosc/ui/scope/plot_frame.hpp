@@ -9,13 +9,11 @@ struct PlotFrame {
     static constexpr int Left = 11, Right = 7, Top = 8, Bottom = 0;
     static constexpr int PlotX = 12, PlotWidth = 300; // The stock plot columns on the 320-pixel panel.
     static constexpr int ObjectX = PlotX - Left, ObjectWidth = Left + PlotWidth + Right;
-    static constexpr int SpectrumStatusHeight = 16; // GEN and Zoom & Pan above the FFT plot.
-    static constexpr int topInset(bool spectrum) { return Top + (spectrum ? SpectrumStatusHeight : 0); }
     static constexpr int objectY(int plotY) { return plotY - Top; }
     // Never negative: a custom object smaller than its margins has an empty plot.
     static constexpr int plotWidth(int objectWidth) { return objectWidth > Left + Right ? objectWidth - Left - Right : 0; }
-    static constexpr int plotHeight(int objectHeight, bool spectrum = false) {
-        const int inset = topInset(spectrum) + Bottom;
+    static constexpr int plotHeight(int objectHeight) {
+        const int inset = Top + Bottom;
         return objectHeight > inset ? objectHeight - inset : 0;
     }
     static constexpr int HorizontalDivisions = 10, DefaultVerticalDivisions = 8, SquareVerticalDivisions = 5;

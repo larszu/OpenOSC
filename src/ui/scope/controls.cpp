@@ -23,6 +23,20 @@ uint16_t stepGain(uint16_t percent, int direction) {
     return uint16_t(std::clamp(next, Lowest, Highest));
 }
 } // namespace
+unsigned Controls::fftInput(unsigned index) const {
+    if (enabled[0] && enabled[1]) return view.input(index - 1);
+    return enabled[0] ? 0 : 1;
+}
+bool Controls::chooseFftSource(unsigned index) {
+    if (index >= choices(FftSource)) return false;
+    if (!index) {
+        if (options.showsSpectrum()) options.mode = Mode::Time;
+        return true;
+    }
+    if (!options.showsSpectrum()) options.mode = Mode::Spectrum;
+    options.spectrum.channel = uint8_t(fftInput(index));
+    return true;
+}
 void Controls::adjustPan(int direction, bool fine) {
     const int sign = direction > 0 ? 1 : -1;
     constexpr unsigned RepeatsPerStep = 5, MaxRepeats = 4 * RepeatsPerStep;
@@ -55,10 +69,6 @@ void Controls::adjust(unsigned row, int direction, bool fine) {
         break;
     case View:
         options.mode = Mode((unsigned(options.mode) + 4 + direction) % 4);
-        break;
-    case FftSource:
-        if (enabled[options.spectrum.channel^1]) options.spectrum.channel^=1;
-        if (options.mode==Mode::Spectrum) { channel=options.spectrum.channel; cursor.channel=channel; }
         break;
     case FftWindow: options.spectrum.window=scope::SpectrumWindow((unsigned(options.spectrum.window)+4+direction)%4); break;
     case FftScale: options.spectrum.scale=scope::SpectrumScale((unsigned(options.spectrum.scale)+1)%2); break;

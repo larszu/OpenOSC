@@ -190,7 +190,6 @@ void ScreenHost::scopeArrangement(const ScopeArrangement &order) {
 // fonts and the waveform's x and width stay.
 void ScreenHost::placeScope() {
     scopeSquare_ = waveform_.options().usesSquareGrid();
-    scopeSpectrum_ = waveform_.options().showsSpectrum();
     ScreenLayout::scope(scopeOrder_, true, scopeSpans_);
     const auto *t = theme().elements[unsigned(MeasurementMode::Oscilloscope)];
     const auto &readouts = scopeSpans_[unsigned(ScopeBlock::Measurements)], &plot = scopeSpans_[unsigned(ScopeBlock::Waveform)];
@@ -233,8 +232,7 @@ void ScreenHost::placeScope() {
 }
 void ScreenHost::decoder(bool shown, decoding::View view) {
     if (shown == decoderShown_ && view == decoderView_ &&
-        (!shown || view != decoding::View::Annotations ||
-         (scopeSquare_ == waveform_.options().usesSquareGrid() && scopeSpectrum_ == waveform_.options().showsSpectrum()))) return;
+        (!shown || view != decoding::View::Annotations || scopeSquare_ == waveform_.options().usesSquareGrid())) return;
     decoderShown_ = shown; decoderView_ = view;
     if (root_ && mode_ == MeasurementMode::Oscilloscope && !overlay_) placeScope();
 }

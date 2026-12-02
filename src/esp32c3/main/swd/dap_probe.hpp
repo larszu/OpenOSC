@@ -7,6 +7,7 @@ class DapProbe {
 public:
     static constexpr size_t PacketSize = 512;
     void reserve();
+    bool readoutUnprotected();
     void disconnect();
     bool detachTarget();
     void release();

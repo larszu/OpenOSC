@@ -44,6 +44,7 @@ private:
     void installRequested();
     void message(const char* title, const char* detail);
     bool releaseHost();
+    bool openVolume(const char* branch); // RecoveryVolume::open; false: its message is shown.
     Display& screen_;
     RecoveryScreens views_;
     NorFlash& nor_;
@@ -62,6 +63,8 @@ private:
     unsigned selected_ = 0, file_ = 0, channel_ = 0;
     bool yes_ = false, hex_ = true, overwrite_ = false;
     bool updated_ = false; // The start offer follows the update just installed.
+    bool mirrorRestore_ = false; // The FAT confirmation is the mirror restore's (Checker::restoreMirror).
+    char detail_[64]{};       // A composed message line (views_.message keeps no copy).
     char imagePath_[FF_MAX_LFN + 10]{};
     char installName_[RecoveryRequest::NameBytes]{}; // installOnStart's file, until installRequested() takes it.
 };

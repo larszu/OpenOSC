@@ -32,7 +32,7 @@ void sweep(const SpectrumLabels &l, int width, int height) {
         TEST_ASSERT_TRUE_MESSAGE(p.x >= 0 && p.x <= w - 14, where);
         // Never above the row asked for (under its line), inside the plot.
         TEST_ASSERT_TRUE_MESSAGE(p.y >= y && p.y + LabelBox::Height <= height, where);
-        if (!meetsAny(l, {w - 14, y, TagWidth})) TEST_ASSERT_EQUAL_INT_MESSAGE(y, p.y, where); // Only a label moves a clear tag.
+        if (y >= l.noteRows && !meetsAny(l, {w - 14, y, TagWidth})) TEST_ASSERT_EQUAL_INT_MESSAGE(y, p.y, where);
     }
 }
 } // namespace
@@ -91,6 +91,24 @@ void test_scale_ends_clear_each_other_on_short_plots() {
     for (int height : {60, 76})
         for (bool dbfs : {true, false})
             sweep(SpectrumLabels::of(151, height, 133, 24, 48, dbfs, 46), 151, height);
+}
+
+void test_headings_and_level_cursors_clear_the_visible_note() {
+    constexpr int noteRows = 14;
+    const auto normal = SpectrumLabels::of(300, 156, 142, 24, 52, true, 0);
+    const auto withNote = SpectrumLabels::of(300, 156, 142, 24, 52, true, 0, noteRows);
+    TEST_ASSERT_EQUAL_INT(normal.caption.y + noteRows, withNote.caption.y);
+    TEST_ASSERT_EQUAL_INT(normal.low.y + noteRows, withNote.low.y);
+    TEST_ASSERT_EQUAL_INT(normal.high.y + noteRows, withNote.high.y);
+    TEST_ASSERT_EQUAL_INT(normal.top.y + noteRows, withNote.top.y);
+    TEST_ASSERT_EQUAL_INT(normal.bottom.y, withNote.bottom.y);
+    for (bool dbfs : {true, false}) {
+        const auto split = SpectrumLabels::of(181, 91, 133, 24, 48, dbfs, 46, noteRows);
+        TEST_ASSERT_FALSE(split.row);
+        TEST_ASSERT_TRUE(split.caption.y >= noteRows);
+        TEST_ASSERT_TRUE(split.level(166, 1, TagWidth).y >= noteRows);
+        sweep(split, 181, 91);
+    }
 }
 
 void test_a_clear_tag_stays_beside_its_line() {
@@ -175,6 +193,7 @@ int main() {
     RUN_TEST(test_two_lines_when_the_top_line_is_full);
     RUN_TEST(test_linear_scale_has_no_bottom_end);
     RUN_TEST(test_scale_ends_clear_each_other_on_short_plots);
+    RUN_TEST(test_headings_and_level_cursors_clear_the_visible_note);
     RUN_TEST(test_a_clear_tag_stays_beside_its_line);
     RUN_TEST(test_a_tag_on_a_scale_end_moves_left_of_it);
     RUN_TEST(test_a_tag_in_the_top_line_goes_under_it);

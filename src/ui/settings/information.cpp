@@ -20,10 +20,27 @@ void SettingsView::information(const SettingsMenu &menu, const DeviceInfo &info)
     text(value, 12, 54, 280, 14);
     std::snprintf(value, sizeof value, "JEDEC: %06lX", static_cast<unsigned long>(info.jedec));
     text(value, 12, 80);
-    text(tr(info.storageReady ? TextId::StorageFatMounted : TextId::StorageFatUnavailable), 12, 104);
-    if (info.storageReady) {
+    if (!info.storageReady) {
+        if (info.norError) {
+            text(tr(TextId::StorageNorUnavailable), 12, 104);
+            text(info.norError, 12, 128);
+        } else {
+            i18n::format<TextId::StorageMountFailed>(value, sizeof value, i18n::Integer(info.storageResult));
+            text(value, 12, 104);
+        }
+        return;
+    }
+    const bool full = !info.storageResult && !info.freeBytes;
+    text(tr(full ? TextId::StorageFull : TextId::StorageFatMounted), 12, 104);
+    if (info.storageResult) {
+        i18n::format<TextId::StorageFreeFailed>(value, sizeof value, i18n::Integer(info.storageResult));
+    } else {
         i18n::format<TextId::StorageFree>(value, sizeof value, i18n::Integer(long(info.freeBytes / 1024)));
-        text(value, 12, 128); // Within the menu above the cards.
+    }
+    text(value, 12, 128);
+    if (info.layoutResult) {
+        i18n::format<TextId::StorageLayoutFailed>(value, sizeof value, i18n::Integer(info.layoutResult));
+        text(value, 12, 152);
     }
 }
 } // namespace openosc::ui

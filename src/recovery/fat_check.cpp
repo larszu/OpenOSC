@@ -22,4 +22,12 @@ bool FatCheckOperation::repair() {
     screen_.text(8, 10, "REPAIR FAT", Display::Cyan);
     return checker_.repair(fingerprint_);
 }
+bool FatCheckOperation::restoreMirror() {
+    screen_.clear();
+    screen_.text(8, 10, "RESTORE FAT COPY", Display::Cyan);
+    const bool restored = checker_.restoreMirror(fingerprint_);
+    // The report now shown is the restored volume's: a repair of what remains confirms that one.
+    if (restored) fingerprint_ = checker_.report().fingerprint;
+    return restored;
+}
 }

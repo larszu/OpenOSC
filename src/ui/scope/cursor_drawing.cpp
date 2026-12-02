@@ -28,7 +28,7 @@ void Painter::cursors() {
     };
     if (c.time && (readout.timeValid || readout.frequencyValid)) {
         const int a = cursorPixel(c.xA, w), b = cursorPixel(c.xB, w);
-        const int y = readout.frequencyValid ? 32 : 12; // Under the FFT caption.
+        const int y = readout.frequencyValid ? spectrumLabels_.noteRows + 32 : 12; // Under the FFT caption.
         cursorLine(CursorLine::TimeA, "A", a, 0, a, h, std::min(a + 2, w - 12), y, palette_.cursor);
         cursorLine(CursorLine::TimeB, "B", b, 0, b, h, std::min(b + 2, w - 12), y, palette_.cursor);
         if (readout.frequencyValid) {

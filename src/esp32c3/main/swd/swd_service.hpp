@@ -10,6 +10,7 @@ public:
     SwdService(const SwdService &) = delete;
     SwdService &operator=(const SwdService &) = delete;
     bool poll(uint32_t now, uint32_t timeoutMs);
+    bool readoutUnprotected() { return dap_.readoutUnprotected(); }
 private:
     void resetSession(uint8_t session);
     void packet(uint32_t now);

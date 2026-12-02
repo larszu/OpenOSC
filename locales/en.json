@@ -326,8 +326,12 @@
         "header_interleave": "HIGH ADC offset, new CH1 records",
         "header_scope_keys": "AUTO and F2/F4 holds on the Scope screen",
         "storage_nor": "External NOR: {size} MiB",
+        "storage_nor_unavailable": "External NOR unavailable",
         "storage_fat_mounted": "FAT: Mounted",
-        "storage_fat_unavailable": "FAT: Unavailable",
+        "storage_mount_failed": "FAT mount failed ({code})",
+        "storage_layout_failed": "Cannot prepare folders ({code})",
+        "storage_free_failed": "Cannot read free space ({code})",
+        "storage_full": "Storage full",
         "storage_free": "Free: {size} KiB",
         "gain_probe_ratio": {
             "full": "{numerator}:{denominator} (input CH{channel})",

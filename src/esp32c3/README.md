@@ -65,6 +65,8 @@ On an RDP0 instrument, turn on **Development Mode** in **Settings → Wireless M
 
 Development Mode starts Wi-Fi when the module powers up. The module joins the saved station network, or starts its access point if no station network is saved. It skips idle sleep, ignores Power Off in the Wireless Module menu and keeps the web admin available during STM32 restarts. The STM32 link still provides SCPI and file access. Use **Power** to reconnect that link after an instrument restart. Turn off **Development Mode** to restore manual and idle sleep. This setting is off by default and is stored on the module.
 
+With Development Mode on, use **Services → Start Wireless SWD** in the web admin when the instrument is in Recovery or the GPIO link is disconnected. The companion checks the STM32 readout protection before opening TCP port 4441. If the GPIO link is active, use **Wireless SWD** in the instrument menu to hand over the pins.
+
 ## Browse instrument files
 
 Open **Files** in the web admin to browse the STM32's external SPI flash under `/openosc`.
@@ -119,7 +121,7 @@ When a hosted page connects to the module, the browser may prompt for local netw
 
 OpenOCD and GDB can halt and resume the CPU, read and write memory and registers, set breakpoints, reset the STM32 through SWD, and program and verify flash. Disconnect any separate wired debug probe before enabling the companion.
 
-1. Press **HOLD** if a scope capture is running. Wake the companion in **Settings → Wireless Module**, bring up Wi-Fi or enable **Bluetooth LE**, then select **Wireless SWD**. The instrument hands GPIO4/SWCLK and GPIO3/SWDIO over to the probe. SCPI and web administration are suspended while SWD owns the pins.
+1. Press **HOLD** if a scope capture is running. Wake the companion in **Settings → Wireless Module**, bring up Wi-Fi or enable **Bluetooth LE**, then select **Wireless SWD**. The instrument hands GPIO4/SWCLK and GPIO3/SWDIO over to the probe. In Development Mode, the web admin can also start the probe when the GPIO link is disconnected. SCPI and web administration are suspended while SWD owns the pins.
 2. Use OpenOCD with the **CMSIS-DAP TCP** backend. Stock OpenOCD 0.12.0 predates this backend. For a read-only connection check over Wi-Fi, use the address shown on the instrument:
 
    ```sh
@@ -137,7 +139,7 @@ OpenOCD and GDB can halt and resume the CPU, read and write memory and registers
 
    The BLE bridge exits when OpenOCD disconnects. Start it again for another session. To run a GDB server, omit the `-c` argument and connect GDB to `127.0.0.1:3333`.
 
-4. When finished, run `python src/esp32c3/swd_probe.py --wifi <address> --close` or the same command with `--ble <device>`. The probe clears halting debug and releases the pins. It also detaches five seconds after OpenOCD disconnects normally. If the connection drops unexpectedly, the probe waits up to one minute for a reconnect so an interrupted flash write can be retried. The web admin and the selected radios return after a session started from the instrument. Select **Power** in **Wireless Module** to reconnect the STM32 link. If detach fails, the probe remains reachable so it can be retried. A probe waiting for its first connection expires after the configured idle period, or five minutes when **Never** is selected. An attached debugger can remain paused.
+4. When finished, run `python src/esp32c3/swd_probe.py --wifi <address> --close` or the same command with `--ble <device>`. The probe clears halting debug and releases the pins. It also detaches five seconds after OpenOCD disconnects normally. If the connection drops unexpectedly, the probe waits up to one minute for a reconnect so an interrupted flash write can be retried. The web admin and the selected radios return after a session started from the instrument or web admin. Select **Power** in **Wireless Module** to reconnect the STM32 link. If detach fails, the probe remains reachable so it can be retried. A probe waiting for its first connection expires after the configured idle period, or five minutes when **Never** is selected. An attached debugger can remain paused.
 
 ### Recover an instrument that cannot start OpenOSC
 

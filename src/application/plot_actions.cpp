@@ -17,9 +17,17 @@ namespace openosc {
     return true;
 }
 void ApplicationController::plotKeys(uint32_t keys, uint32_t now, bool fine) {
-    for (unsigned c=0; c<2; ++c) plotControls_.enabled[c]=channelShown(c);
+    const bool enabled[] = {channelShown(0), channelShown(1)};
+    const bool sourcesChanged = plotControls_.enabled[0] != enabled[0] || plotControls_.enabled[1] != enabled[1];
+    for (unsigned c = 0; c < 2; ++c) plotControls_.enabled[c] = enabled[c];
     plotControls_.view = view_.channelView(); // Swap CH1/CH2: the rows name inputs as the plot does.
     ui::DisplayProperties list(plotControls_, fine);
+    if (sourcesChanged && navigator_.mode() == ui::PropertyNavigator::Mode::Choice &&
+        list.row(navigator_.row()) == plot::Controls::FftSource) {
+        navigator_.cancel(list); // The same index can now refer to another input.
+        view_.properties(list, navigator_);
+        return;
+    }
     if (list.listing()) { // The section list: Open shows a section, Back goes up.
         using Outcome = ui::PropertyNavigator::Outcome;
         const auto outcome = navigator_.keys(keys, list);
@@ -34,11 +42,12 @@ void ApplicationController::plotKeys(uint32_t keys, uint32_t now, bool fine) {
     }
     const auto key = fieldKeys(keys, list, now);
     const unsigned row = list.row(navigator_.row());
-    if (key == FieldKey::Committed) applyDisplay(plot::Controls::Count, now);
-    else if (key == FieldKey::Action) applyDisplay(row, now);
-    if (key == FieldKey::Committed || key == FieldKey::Action) view_.properties(ui::DisplayProperties(plotControls_, fine), navigator_);
+    if (key == FieldKey::Committed || key == FieldKey::Action) {
+        applyDisplay(row, now);
+        view_.properties(ui::DisplayProperties(plotControls_, fine), navigator_);
+    }
 }
-// A committed field (row Count) or an action row.
+// A committed field, a view shortcut (Count), or an action row.
 // Refused, the drafts return to the view in force (the panel never shows an unapplied value).
 bool ApplicationController::applyDisplay(unsigned row, uint32_t now) {
     if (row == plot::Controls::CenterTrigger) {
@@ -79,9 +88,14 @@ bool ApplicationController::applyDisplay(unsigned row, uint32_t now) {
         (!ch1 || !ch2 || !plotControls_.options.channels[0].visible || !plotControls_.options.channels[1].visible)) {
         return refuse(tr(TextId::MsgXyNeedsCh1Ch2EnabledAndVisible));
     }
-    if (!plotControls_.enabled[plotControls_.options.spectrum.channel])
+    if (plotControls_.options.showsSpectrum() && !plotControls_.enabled[plotControls_.options.spectrum.channel] &&
+        plotControls_.enabled[plotControls_.options.spectrum.channel ^ 1])
         plotControls_.options.spectrum.channel ^= 1;
     if (!changePlotMode(plotControls_.options,view_.waveform().options().mode,now)) return refuse(tr(TextId::MsgFinishDataTransferFirst));
+    if (row == plot::Controls::FftSource && plotControls_.options.mode == plot::Mode::Spectrum) {
+        plotControls_.channel = plotControls_.options.spectrum.channel;
+        plotControls_.options.cursors.channel = plotControls_.channel;
+    }
     widget.configure(plotControls_.options);
     selectedChannel_ = plotControls_.channel;
     plotControls_.options = widget.options(); // As the view took it (X-Y adds its own).

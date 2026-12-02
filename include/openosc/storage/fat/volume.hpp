@@ -16,6 +16,10 @@ struct Geometry {
     uint32_t bad() const { return eoc() - 1; }
     bool validCluster(uint32_t c) const { return c >= 2 && c - 2 < clusters; }
 };
+// Where entry() reads a FAT sector from. Active: the copy the BPB selects. With two mirrored copies the
+// Checker may read, without writing anything, a FAT in which each sector flagged in its mismatch map comes
+// from the other copy when that one is the intact (Intact) or the erased (Erased) side of the pair.
+enum class FatSource : uint8_t { Active, Intact, Erased };
 class Volume {
 public:
     explicit Volume(SectorDevice& disk) : disk_(disk) {}
@@ -23,6 +27,11 @@ public:
     bool read(uint32_t sector, uint8_t* data);
     bool write(uint32_t sector, const uint8_t* data);
     bool entry(uint32_t cluster, uint32_t& value);
+    bool isolatedFatSector(unsigned copy, uint32_t offset) const;
+    // entry()'s source for the following reads: `mismatch` and `erasedActive` are bitmaps over the first
+    // `sectors` FAT sectors (a mismatching pair; the active copy's sector is the erased one). open() resets
+    // it to Active. setEntry() and every raw read() and write() always use the copy they name.
+    void source(FatSource source, const uint8_t* mismatch = nullptr, const uint8_t* erasedActive = nullptr, uint32_t sectors = 0);
     bool setEntry(unsigned copy, uint32_t cluster, uint32_t value);
     bool flush();
     bool finish();
@@ -33,6 +42,7 @@ public:
     static void put32(uint8_t* p, uint32_t value);
 private:
     bool parse(uint32_t start, uint32_t limit);
+    uint32_t sourced(uint32_t address) const;
     bool load(uint32_t sector);
     bool byte(uint32_t address, uint8_t& value);
     bool put(uint32_t address, uint8_t value);
@@ -41,6 +51,9 @@ private:
     Geometry geometry_{};
     uint32_t cachedSector_ = 0xffffffff;
     bool dirty_ = false;
+    FatSource source_ = FatSource::Active;
+    const uint8_t *mismatch_ = nullptr, *erasedActive_ = nullptr;
+    uint32_t mapSectors_ = 0;
     const char* error_ = nullptr;
     alignas(4) uint8_t cache_[4096], verify_[4096];
 };

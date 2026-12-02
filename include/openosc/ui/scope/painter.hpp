@@ -35,14 +35,14 @@ class Painter {
 public:
     // frame: the whole waveform object; the plot is frame less the PlotFrame margins.
     Painter(lv_layer_t *layer, const lv_area_t &frame, Model &model, const Palette &palette,
-            bool inlineScales = true, TriggerMark trigger = {}, int counterHeight = 0)
+            bool inlineScales = true, TriggerMark trigger = {}, int counterHeight = 0, int noteHeight = 0)
         : layer_(layer), frame_(frame), area_(plotArea(frame, model.options())), model_(model), palette_(palette), inlineScales_(inlineScales),
-          trigger_(trigger), counterHeight_(counterHeight) {}
+          trigger_(trigger), counterHeight_(counterHeight), noteHeight_(noteHeight) {}
     void draw();
     static lv_area_t plotArea(const lv_area_t &frame, const Options &options) {
         const auto fitted = PlotFrame::fit(PlotFrame::plotWidth(lv_area_get_width(&frame)),
-                                           PlotFrame::plotHeight(lv_area_get_height(&frame), options.showsSpectrum()), options.usesSquareGrid());
-        const int x = frame.x1 + PlotFrame::Left + fitted.x, y = frame.y1 + PlotFrame::topInset(options.showsSpectrum()) + fitted.y;
+                                           PlotFrame::plotHeight(lv_area_get_height(&frame)), options.usesSquareGrid());
+        const int x = frame.x1 + PlotFrame::Left + fitted.x, y = frame.y1 + PlotFrame::Top + fitted.y;
         return {x, y, x + fitted.width - 1, y + fitted.height - 1};
     }
 
@@ -81,7 +81,7 @@ private:
     const Palette &palette_;
     bool inlineScales_;
     TriggerMark trigger_;
-    int counterHeight_;
+    int counterHeight_, noteHeight_;
     SpectrumLabels spectrumLabels_{}; // The FFT view's labels, set by spectrum() before its cursors().
 };
 class Path {

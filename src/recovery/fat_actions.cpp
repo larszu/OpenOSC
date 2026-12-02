@@ -5,13 +5,15 @@
 namespace openosc {
 void RecoveryController::checkFat() {
     Watchdog::expect(LongOperationMs);
-    if (!storageReady_ || !fs_.unmount()) { message("FAT CHECK FAILED", "STORAGE NOT READY"); return; }
+    if (!storageReady_) { message("FAT CHECK FAILED", nor_.error() ? nor_.error() : "NOR NOT AVAILABLE"); return; }
+    if (!fs_.unmount()) { message("FAT CHECK FAILED", "CANNOT FINISH FATFS WRITES"); return; }
     if (!fatCheck_.inspect()) { message("FAT CHECK FAILED", fatCheck_.error()); return; }
     state_ = State::FatReport;
     views_.fatReport(fatCheck_.report());
 }
 void RecoveryController::repairFat() {
-    if (!fatCheck_.repair()) { message("FAT REPAIR FAILED", fatCheck_.error()); return; }
+    const bool done = mirrorRestore_ ? fatCheck_.restoreMirror() : fatCheck_.repair();
+    if (!done) { message(mirrorRestore_ ? "FAT COPY RESTORE FAILED" : "FAT REPAIR FAILED", fatCheck_.error()); return; }
     state_ = State::FatReport;
     views_.fatReport(fatCheck_.report());
 }
@@ -19,7 +21,9 @@ void RecoveryController::fatReportKey(uint32_t key) {
     if (key & Keypad::F4) { showMain(); return; }
     if (!(key & Keypad::Menu)) return;
     const auto& report = fatCheck_.report();
-    if (report.blocked() || !report.fixes()) { showMain(); return; }
+    // A restorable mirror is offered on its own; the ordinary repair stays refused until it is done.
+    mirrorRestore_ = report.blocked() && report.mirrorRestorable;
+    if (!mirrorRestore_ && (report.blocked() || !report.fixes())) { showMain(); return; }
     state_ = State::Confirm;
     yes_ = false;
     drawConfirm();

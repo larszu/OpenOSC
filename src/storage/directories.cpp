@@ -15,7 +15,8 @@ FRESULT component(const char *path) {
     if (found != FR_NO_FILE && found != FR_NO_PATH) return found;
     const FRESULT made = makeDirectory(path);
     if (made != FR_OK && made != FR_EXIST) return made;
-    return f_stat(path, &info) == FR_OK && (info.fattrib & AM_DIR) ? FR_OK : FR_EXIST;
+    const FRESULT checked = f_stat(path, &info);
+    return checked == FR_OK && !(info.fattrib & AM_DIR) ? FR_EXIST : checked;
 }
 }
 FRESULT ensureDirectory(const char *directory) {
@@ -34,23 +35,8 @@ FRESULT ensureDirectory(const char *directory) {
     }
     return FR_OK;
 }
-namespace {
-// FR_DENIED from f_unlink is a non-empty (or read-only) directory: kept. A file of that name is kept.
-FRESULT removeEmptyFactoryDirectory(const char *path) {
-    FILINFO info{};
-    const FRESULT found = f_stat(path, &info);
-    if (found == FR_NO_FILE) return FR_OK;
-    if (found != FR_OK) return found;
-    if (!(info.fattrib & AM_DIR)) return FR_OK;
-    const FRESULT removed = f_unlink(path);
-    return removed == FR_DENIED ? FR_OK : removed;
-}
-}
 FRESULT prepareLayout() {
-    for (const char *directory : Layout::FactoryRootDirectories) {
-        const FRESULT result = removeEmptyFactoryDirectory(directory);
-        if (result != FR_OK) return result;
-    }
+    // Keep the root directories created by the factory loader so it can reuse them at the next boot.
     for (const char *directory : Layout::Directories) {
         const FRESULT result = ensureDirectory(directory);
         if (result != FR_OK) return result;

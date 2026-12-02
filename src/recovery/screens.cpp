@@ -60,7 +60,7 @@ void RecoveryScreens::message(const char* title, const char* detail) {
 }
 void RecoveryScreens::disconnect(bool yes) {
     confirm("DISCONNECT USB DISK?", "USB DISK WILL DISCONNECT FROM THE PC.", yes);
-    screen_.text(8, 64, "FINISH COPYING FILES BEFORE CONTINUING.");
+    screen_.text(8, 64, "FINISH COPYING AND SAFELY EJECT ON THE PC.");
     screen_.text(8, 86, "RECONNECTS WHEN YOU RETURN TO MENU.");
     screen_.present();
 }

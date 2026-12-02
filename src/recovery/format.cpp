@@ -3,7 +3,7 @@
 namespace openosc {
 void RecoveryController::formatStorage() {
     if (!storageReady_ || !formatter_.begin()) {
-        message("FORMAT FAILED",storageReady_ ? formatter_.error() : "STORAGE NOT READY"); return;
+        message("FORMAT FAILED",storageReady_ ? formatter_.error() : nor_.error() ? nor_.error() : "NOR NOT AVAILABLE"); return;
     }
     state_=State::Formatting;
     screen_.clear(); screen_.text(8,10,"FORMAT EXTERNAL DISK",Display::Cyan);

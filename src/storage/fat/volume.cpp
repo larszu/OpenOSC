@@ -40,6 +40,35 @@ bool Volume::put(uint32_t address, uint8_t value) {
     if (target != value) { target = value; dirty_ = true; }
     return true;
 }
+bool Volume::isolatedFatSector(unsigned copy, uint32_t offset) const {
+    const uint32_t eraseBytes = disk_.eraseBlockSize();
+    const uint32_t sectorBytes = geometry_.sectorBytes;
+    if (!eraseBytes || eraseBytes % sectorBytes) return false;
+    const uint32_t perBlock = eraseBytes / sectorBytes;
+    const uint32_t start = geometry_.fatStart(copy);
+    const uint32_t block = ((start + offset) / perBlock) * perBlock;
+    return block >= start && (block - start) + perBlock <= geometry_.fatSectors;
+}
+void Volume::source(FatSource source, const uint8_t* mismatch, const uint8_t* erasedActive, uint32_t sectors) {
+    const bool mapped = source != FatSource::Active && mismatch && erasedActive && geometry_.copies == 2 && geometry_.mirrored;
+    source_ = mapped ? source : FatSource::Active;
+    mismatch_ = mapped ? mismatch : nullptr;
+    erasedActive_ = mapped ? erasedActive : nullptr;
+    mapSectors_ = mapped ? sectors : 0;
+}
+// A byte of the active FAT, or of the same place in the other copy where source() says so. FAT12 entries
+// that straddle two sectors take each byte from its own sector's source.
+uint32_t Volume::sourced(uint32_t address) const {
+    if (source_ == FatSource::Active) return address;
+    const uint32_t bytes = geometry_.sectorBytes, active = geometry_.fatStart(geometry_.activeFat);
+    const uint32_t sector = address / bytes - active;
+    if (sector >= mapSectors_ || sector >= geometry_.fatSectors || !(mismatch_[sector / 8] & (1U << (sector & 7))))
+        return address;
+    const bool erasedIsActive = erasedActive_[sector / 8] & (1U << (sector & 7));
+    if ((source_ == FatSource::Intact) != erasedIsActive) return address; // This side is the one asked for.
+    const uint32_t span = geometry_.fatSectors * bytes;
+    return geometry_.activeFat ? address - span : address + span; // Two copies: the other one.
+}
 bool Volume::entry(uint32_t cluster, uint32_t& value) {
     if (cluster >= geometry_.clusters + 2) return fail("FAT CLUSTER OUT OF RANGE");
     const uint32_t width = geometry_.bits == 32 ? 4 : 2;
@@ -48,7 +77,7 @@ bool Volume::entry(uint32_t cluster, uint32_t& value) {
     value = 0;
     for (unsigned i = 0; i < width; ++i) {
         uint8_t b;
-        if (!byte(address + i, b)) return false;
+        if (!byte(sourced(address + i), b)) return false;
         value |= uint32_t(b) << (8 * i);
     }
     if (geometry_.bits == 12) value = (value >> ((cluster & 1) ? 4 : 0)) & 0xfff;

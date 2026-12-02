@@ -1065,13 +1065,13 @@ static FRESULT sync_window (	/* Returns FR_OK or FR_DISK_ERR */
 
 
 	if (fs->wflag) {	/* Is the disk access window dirty? */
-		if (disk_write(fs->pdrv, fs->win, fs->winsect, 1) == RES_OK) {	/* Write it back into the volume */
-			fs->wflag = 0;	/* Clear window dirty flag */
-			if (fs->winsect - fs->fatbase < fs->fsize) {	/* Is it in the 1st FAT? */
-				if (fs->n_fats == 2) disk_write(fs->pdrv, fs->win, fs->winsect + fs->fsize, 1);	/* Reflect it to 2nd FAT if needed */
-			}
-		} else {
+		/* OpenOSC: retain the dirty window until both FAT copies can be written. */
+		if (disk_write(fs->pdrv, fs->win, fs->winsect, 1) != RES_OK
+			|| (fs->winsect - fs->fatbase < fs->fsize && fs->n_fats == 2
+				&& disk_write(fs->pdrv, fs->win, fs->winsect + fs->fsize, 1) != RES_OK)) {
 			res = FR_DISK_ERR;
+		} else {
+			fs->wflag = 0;
 		}
 	}
 	return res;
@@ -4264,7 +4264,7 @@ FRESULT f_sync (
 						res = store_xdir(&dj);								/* Restore it to the directory */
 						if (res == FR_OK) {
 							res = sync_fs(fs);
-							fp->flag &= (BYTE)~FA_MODIFIED;
+							if (res == FR_OK) fp->flag &= (BYTE)~FA_MODIFIED;
 						}
 					}
 					FREE_NAMEBUFF();
@@ -4283,7 +4283,7 @@ FRESULT f_sync (
 					st_16(dir + DIR_LstAccDate, 0);				/* Invalidate last access date */
 					fs->wflag = 1;
 					res = sync_fs(fs);							/* Restore it to the directory */
-					fp->flag &= (BYTE)~FA_MODIFIED;
+					if (res == FR_OK) fp->flag &= (BYTE)~FA_MODIFIED;
 				}
 			}
 		}
@@ -6378,6 +6378,12 @@ FRESULT f_mkfs (
 				sz_fat = (n + ss - 1) / ss;		/* FAT size [sector] */
 				sz_rsv = 1;						/* Number of reserved sectors */
 				sz_dir = (DWORD)n_root * SZDIRE / ss;	/* Root directory size [sector] */
+			}
+			/* OpenOSC: isolate the volume boot record and the FAT copies when formatting NOR. */
+			if (opt->fmt & FM_ALIGN_METADATA) {
+				n = (DWORD)(b_vol + sz_rsv) & (sz_blk - 1);
+				if (n) sz_rsv += sz_blk - n;
+				sz_fat = (sz_fat + sz_blk - 1) & ~(sz_blk - 1);
 			}
 			b_fat = b_vol + sz_rsv;						/* FAT base */
 			b_data = b_fat + sz_fat * n_fat + sz_dir;	/* Data base */

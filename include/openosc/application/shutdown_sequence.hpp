@@ -30,7 +30,7 @@ public:
     class Steps {
     public:
         virtual ~Steps() = default;
-        virtual void prepare() = 0;              // Cancel background reads (image viewer, clearing).
+        virtual bool prepare() = 0;              // Close background files. False if storage cleanup fails.
         virtual bool screenshotBusy() = 0;
         virtual void cancelScreenshot() = 0;     // Close and remove an unfinished one: nothing writes it later.
         virtual bool saveTheme() = 0;            // True when nothing was pending or it is saved.

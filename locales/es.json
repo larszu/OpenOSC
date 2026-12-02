@@ -496,7 +496,11 @@
         },
         "storage_nor": "NOR externa: {size} MiB",
         "storage_fat_mounted": "FAT: montado",
-        "storage_fat_unavailable": "FAT: no disponible",
+        "storage_mount_failed": "Error al montar FAT ({code})",
+        "storage_nor_unavailable": "NOR externa no disponible",
+        "storage_layout_failed": "Error al preparar carpetas ({code})",
+        "storage_free_failed": "Espacio libre no disponible ({code})",
+        "storage_full": "Almacenamiento lleno",
         "storage_free": "Libre: {size} KiB",
         "gain_probe_ratio": "{numerator}:{denominator} (entrada CH{channel})",
         "gain_no_factory_scale": {

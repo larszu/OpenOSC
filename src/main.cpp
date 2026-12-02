@@ -57,7 +57,9 @@ int main() {
     // Before FatFs mounts: the dirty flag of an unfinished host session and the factory label.
     Watchdog::expect(RecoveryController::LongOperationMs);
     const bool reconciled = !ready || fatCheck.reconcile();
-    if (ready) fs.mountPrepared();
+    // Seed the USB folders on a healthy first install. Leave a damaged volume as found for the checker.
+    if (ready && reconciled && !fatCheck.error() && !fatCheck.report().blocked() && !fatCheck.report().fixes())
+        fs.mountPrepared();
     RecoveryController controller(screen, nor, fs, usb, update, fatCheck, disk, ready);
     if (!reconciled) controller.reportFatRepairFailure();
     if (request.install && !menuKeyHeld && !faulted) controller.installOnStart(request.name);

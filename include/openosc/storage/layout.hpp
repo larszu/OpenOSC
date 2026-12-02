@@ -25,10 +25,6 @@ struct Layout {
     static constexpr const char *Awg = "/openosc/AWG";
     // Parents before children: the order prepare() creates them in.
     static constexpr const char *Directories[] = {Root, Update, Backup, Settings, SettingsCopyDirectory, Ui, Calibration, Screenshots, Captures, Logs};
-    // Empty directories the factory startup creates in the root after every reset. Not OpenOSC data:
-    // prepare() removes exactly these, only while empty, so the root holds only /openosc.
-    static constexpr const char *FactoryRootDirectories[] = {"/firmware", "/Application", "/log", "/pic", "/data"};
-
     static constexpr const char *SettingsFile = "/openosc/SETTINGS/settings.json";
     // Its own directory (own 4 KiB block): a cut erase spares SETTINGS and BACKUP's factory boot copy.
     static constexpr const char *SettingsCopy = "/openosc/SETCOPY/settings.json";

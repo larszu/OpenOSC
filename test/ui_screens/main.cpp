@@ -111,10 +111,9 @@ bool spectrumNote(ApplicationView &view, const char *expected) {
         auto *child = lv_obj_get_child(wave, int32_t(i));
         if (!visible(child) || !lv_obj_check_type(child, &lv_label_class) ||
             std::strcmp(lv_label_get_text(child), expected)) continue;
-        lv_area_t note, frame;
+        lv_area_t note;
         lv_obj_get_coords(child, &note);
-        lv_obj_get_coords(wave, &frame);
-        return note.y2 < frame.y1 + plot::PlotFrame::SpectrumStatusHeight && note.y2 < area.y1 &&
+        return note.y1 == area.y1 && note.y2 <= area.y2 && note.x1 >= area.x1 && note.x2 <= area.x2 &&
                ui::TextFit::width(expected, lv_obj_get_style_text_font(child, LV_PART_MAIN)) <= lv_obj_get_content_width(child);
     }
     return false;
@@ -282,12 +281,15 @@ int main(int argc, char **argv) {
         fftOutput.enabled = true;
         fftOutput.applied.actualHz = {1000, 1};
         for (const auto mode : {plot::Mode::Spectrum, plot::Mode::SpectrumOverlay}) {
-            options.mode = mode;
+            options.mode = plot::Mode::Time;
             options.squareGrid = mode == plot::Mode::SpectrumOverlay;
             options.cursors.voltage = mode == plot::Mode::Spectrum;
             view.waveform().configure(options);
             view.capture(frame, true, 0, DataStatus::Ok);
             const auto area = view.waveform().plotArea();
+            options.mode = mode;
+            view.waveform().configure(options);
+            view.capture(frame, true, 0, DataStatus::Ok);
             for (const auto shape : {generator::Shape::Sine, generator::Shape::PositiveSine}) {
                 fftOutput.requested.shape = shape;
                 const bool halved = shape == generator::Shape::PositiveSine;
@@ -295,12 +297,17 @@ int main(int argc, char **argv) {
                 else begin(halved ? "scope-ytfft-gen-long" : "scope-ytfft-gen");
                 view.scopeGenerator(fftOutput, halved);
                 shot(display);
+                const auto shown = view.waveform().plotArea();
+                if (shown.x1 != area.x1 || shown.x2 != area.x2 || shown.y1 != area.y1 || shown.y2 != area.y2) {
+                    std::printf("%s %s FAILED: FFT and Y-T graticules differ\n", language.c_str(), screen.c_str());
+                    return 1;
+                }
                 const auto *shapeName = tr(generator::ShapeTexts[unsigned(shape)]);
                 char expected[96];
                 if (halved) i18n::format<TextId::GeneratorNoteHalved>(expected, sizeof expected, shapeName, "1kHz");
                 else i18n::format<TextId::GeneratorNoteShape>(expected, sizeof expected, shapeName, "1kHz");
                 if (!spectrumNote(view, expected)) {
-                    std::printf("%s %s FAILED: expected a complete GEN note outside the plot: %s\n",
+                    std::printf("%s %s FAILED: expected a complete GEN note at the top of the plot: %s\n",
                                 language.c_str(), screen.c_str(), expected);
                     return 1;
                 }
@@ -315,7 +322,7 @@ int main(int argc, char **argv) {
             }
             fftOutput.enabled = true;
         }
-        // A square Y-T+FFT plot above the decoder table has only 151 columns.
+        // The square Y-T+FFT plot above the decoder table uses the same columns as Y-T.
         begin("scope-ytfft-gen-decoder");
         view.decoder(true, decoding::View::Split);
         options.spectrum.window = scope::SpectrumWindow::Blackman;
@@ -324,8 +331,14 @@ int main(int argc, char **argv) {
         view.scopeGenerator(fftOutput, true);
         shot(display);
         char splitNote[96];
-        i18n::format<TextId::GeneratorNoteHalved>(splitNote, sizeof splitNote, tr(TextId::ShapePositiveSine), "1kHz");
-        if (!spectrumNote(view, splitNote) || view.waveform().model().viewport().width != 151) {
+        const char *shapeName = tr(TextId::ShapePositiveSine);
+        const int room = view.waveform().noteRoom();
+        i18n::format<TextId::GeneratorNoteHalved>(splitNote, sizeof splitNote, shapeName, "1kHz");
+        if (ui::Elements::textWidth(splitNote, 12) > room)
+            i18n::format<TextId::GeneratorNoteShape>(splitNote, sizeof splitNote, shapeName, "1kHz");
+        if (ui::Elements::textWidth(splitNote, 12) > room)
+            i18n::format<TextId::GeneratorNote>(splitNote, sizeof splitNote, "1kHz");
+        if (!spectrumNote(view, splitNote) || view.waveform().model().viewport().width != 181) {
             std::printf("%s %s FAILED: square split plot or GEN note\n", language.c_str(), screen.c_str());
             return 1;
         }

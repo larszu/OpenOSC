@@ -17,16 +17,19 @@ struct LabelBox {
 // texts' boxes (textWidth + 2); topWidth is the linear end's (unused for dBFS).
 struct SpectrumLabels {
     bool row = true; // Caption, 0 Hz and the span's end share the top line.
+    int noteRows = 0; // The part of the status note that extends into the plot.
     LabelBox caption, low, high, top, bottom;
     static constexpr SpectrumLabels of(int width, int height, int captionWidth, int lowWidth, int highWidth, bool dbfs,
-                                       int topWidth) {
+                                       int topWidth, int noteRows = 0) {
         SpectrumLabels l;
         l.row = lowWidth + captionWidth + highWidth + 16 <= width;
-        const int scaleY = l.row ? 17 : 32;
+        l.noteRows = noteRows;
+        const int scaleY = noteRows + (l.row ? 17 : 32);
         l.caption = {l.row ? std::clamp((width - captionWidth) / 2, lowWidth + 8, width - highWidth - 8 - captionWidth) : 4, 2,
                      captionWidth};
-        l.low = {4, l.row ? 2 : 17, lowWidth};
-        l.high = {width - highWidth - 2, l.row ? 2 : 17, highWidth};
+        l.caption.y += noteRows;
+        l.low = {4, noteRows + (l.row ? 2 : 17), lowWidth};
+        l.high = {width - highWidth - 2, l.low.y, highWidth};
         l.top = dbfs ? LabelBox{width - 12, scaleY, 12} : LabelBox{width - topWidth - 2, scaleY, topWidth};
         if (dbfs) l.bottom = {width - 24, std::max(height - 28, scaleY + LabelBox::Height), 24};
         return l;
@@ -37,6 +40,7 @@ struct SpectrumLabels {
     // meet the top line(s) goes under them and moves left of a scale end it would meet. The
     // line spans the plot, so the tag still marks it.
     constexpr Place level(int x, int y, int width) const {
+        y = std::max(y, noteRows);
         const LabelBox asked{x, y, width};
         if (asked.overlaps(caption) || asked.overlaps(low) || asked.overlaps(high)) y = high.y + LabelBox::Height;
         for (const auto *end : {&top, &bottom})

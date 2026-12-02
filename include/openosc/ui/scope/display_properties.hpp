@@ -21,6 +21,10 @@ public:
     void optionName(unsigned index, unsigned option, char *output, size_t capacity) const override {
         controls_.choiceName(row(index), option, output, capacity);
     }
+    bool choose(unsigned index, unsigned option) override {
+        if (row(index) == plot::Controls::FftSource) return controls_.chooseFftSource(option);
+        return PropertyList::choose(index, option);
+    }
     void adjust(unsigned index, int direction) override { if (!controls_.listing && index < count()) controls_.adjust(row(index), direction, fine_); }
     int32_t number(unsigned index) const override { return !controls_.listing && index < count() ? controls_.number(row(index)) : 0; }
     void setNumber(unsigned index, int32_t value) override { if (!controls_.listing && index < count()) controls_.setNumber(row(index), value); }

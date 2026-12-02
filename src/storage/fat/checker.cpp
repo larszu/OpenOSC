@@ -8,15 +8,67 @@ void Checker::mark(uint32_t cluster, bool set) {
     const uint8_t mask = 1U << (cluster & 7);
     byte = set ? byte | mask : byte & ~mask;
 }
+// The tree and the allocation as entry() reads them now (Volume::source): what report_ already holds
+// from the raw metadata, plus the reserved entries, the traversal and the orphan bitmap.
+bool Checker::traverse() {
+    hasLabel_ = false;
+    std::memset(bitmap_, 0, sizeof bitmap_);
+    return reserved() && directory(volume_.geometry().rootCluster, true, 0, false) && allocation();
+}
+bool Checker::mirrorCandidate() const {
+    const auto& g = volume_.geometry();
+    if (!g.mirrored || g.copies != 2 || g.fatSectors > MaxFatSectors || !report_.mirrorErrors
+        || report_.erasedFatSectors != report_.mirrorErrors) return false;
+    unsigned target = g.copies;
+    for (uint32_t sector = 0; sector < g.fatSectors; ++sector) {
+        const uint8_t mask = 1U << (sector & 7);
+        if (!(mismatch_[sector / 8] & mask)) continue;
+        const bool activeErased = erasedActive_[sector / 8] & mask;
+        const unsigned copy = activeErased ? g.activeFat : 1 - g.activeFat;
+        // One intact source must survive a cut during every erase. Legacy small logical sectors may
+        // share an erase block with the other copy, the boot record, or the directory.
+        if ((target != g.copies && target != copy) || !volume_.isolatedFatSector(copy, sector)) return false;
+        target = copy;
+    }
+    return target < g.copies;
+}
+// One virtual reading of the FAT (no write): `blocked` when its tree has a chain or entry error, or when
+// the traversal itself refuses it. Only a read failure ends the check.
+bool Checker::trial(FatSource source, const Report& raw, bool& blocked) {
+    volume_.source(source, mismatch_, erasedActive_, MaxFatSectors);
+    report_ = raw;
+    report_.mirrorErrors = 0;
+    const bool traversed = traverse();
+    volume_.source(FatSource::Active);
+    if (!traversed && volume_.error()) return false;
+    blocked = !traversed || report_.chainErrors || report_.invalidEntries;
+    error_ = nullptr;
+    return true;
+}
 bool Checker::check() {
     report_ = {}; error_ = nullptr; hasLabel_ = false; fingerprint_ = Crc32();
-    std::memset(bitmap_, 0, sizeof bitmap_);
     if (!volume_.open()) return false;
     const auto& g = volume_.geometry();
     report_.bits = g.bits;
     if (g.clusters > MaxClusters) return fail("FAT CHECK CLUSTER LIMIT EXCEEDED");
     observer_.progress("CHECKING FAT METADATA", 0, 1);
-    if (!metadata() || !directory(g.rootCluster, true, 0, false) || !allocation()) return false;
+    if (!metadata()) return false;
+    const Report raw = report_;
+    bool restorable = false;
+    if (mirrorCandidate()) {
+        // Both readings before anything else; the fingerprint covers the disk as read once.
+        const Crc32 read = fingerprint_;
+        bool intact = true, erased = true;
+        observer_.progress("TESTING FAT COPY RESTORE", 0, 2);
+        if (!trial(FatSource::Intact, raw, intact)) return false;
+        observer_.progress("TESTING FAT COPY RESTORE", 1, 2);
+        if (!trial(FatSource::Erased, raw, erased)) return false;
+        restorable = !intact && erased;
+        fingerprint_ = read;
+        report_ = raw;
+    }
+    if (!traverse()) return false;
+    report_.mirrorRestorable = restorable;
     if (!volume_.read(g.start, buffer_)) return false;
     const unsigned extended = g.bits == 32 ? 66 : 38;
     const unsigned labelOffset = g.bits == 32 ? 71 : 43;

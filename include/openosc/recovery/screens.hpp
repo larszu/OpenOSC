@@ -19,6 +19,7 @@ public:
     void backupResult(uint32_t crc);
     void fatReport(const fat::Report& report);
     void fatRepairConfirm(const fat::Report& report, bool yes);
+    void fatMirrorConfirm(const fat::Report& report, bool yes);
     void fatFormatConfirm(bool yes);
 private:
     void frame(const char* title, const char* footer);

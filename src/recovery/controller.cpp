@@ -1,5 +1,6 @@
 #include "openosc/platform/watchdog.hpp"
 #include "openosc/recovery/controller.hpp"
+#include "openosc/recovery/volume.hpp"
 #include "openosc/storage/layout.hpp"
 #include <cstdio>
 #include <cstring>
@@ -33,7 +34,7 @@ void RecoveryController::installRequested() {
     std::snprintf(imagePath_, sizeof imagePath_, "%s/%s", storage::Layout::Update, installName_);
     installName_[0] = 0;
     if (!plain) { message("IMAGE REJECTED", "INVALID FILE NAME"); return; }
-    if (!storageReady_ || !fs_.mounted()) { message("FAT ERROR", "FAT VOLUME NOT READY"); return; }
+    if (!openVolume(storage::Layout::Update)) return;
     if (!update_.inspect(imagePath_)) { message("IMAGE REJECTED", update_.error()); return; }
     action_ = Action::Update;
     perform();
@@ -51,6 +52,13 @@ void RecoveryController::showMain() {
     state_ = State::Main;
     views_.menu(selected_, nor_.geometry().jedecId, nor_.geometry().capacity,
                 status ? status : "STORAGE NOT AVAILABLE");
+}
+bool RecoveryController::openVolume(const char* branch) {
+    const auto volume = RecoveryVolume::open(fs_, storageReady_, branch, fatCheck_.report());
+    if (volume.status == RecoveryVolume::Status::Ready) return true;
+    RecoveryVolume::detail(volume, branch, nor_.error(), detail_, sizeof detail_);
+    message(RecoveryVolume::title(volume.status), detail_);
+    return false;
 }
 bool RecoveryController::releaseHost() {
     if (!usb_.hostReleased()) {
@@ -80,12 +88,9 @@ void RecoveryController::begin(Action action) {
         message("FAT REPAIR FAILED", fatCheck_.error());
         return;
     }
-    if (action == Action::Update || action == Action::Backup) {
-        if (!storageReady_ || !fs_.mountPrepared()) {
-            message("FAT ERROR", "FAT VOLUME OR DIRECTORIES NOT READY");
-            return;
-        }
-    }
+    // Only the branch the action uses must exist: a full volume missing another one still installs.
+    if ((action == Action::Update || action == Action::Backup)
+        && !openVolume(action == Action::Update ? storage::Layout::Update : storage::Layout::Backup)) return;
     if (action == Action::Update) {
         if (!catalog_.load(0)) {
             char detail[40];

@@ -23,6 +23,7 @@ public:
 private:
     bool probeSfdp();
     bool readSfdp(uint32_t address, void* data, size_t size);
+    bool readStatus(uint8_t& status);
     bool writeEnable();
     bool addressed(uint8_t opcode, uint32_t address, const uint8_t* write,
                    uint8_t* read, size_t size);

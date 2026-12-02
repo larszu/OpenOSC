@@ -27,6 +27,7 @@ constexpr uart_port_t Uart = UART_NUM_1;
 // Keep the web admin reachable after a handoff while the STM32 reconnects.
 constexpr uint32_t ReconnectGraceMs = 120000;
 constexpr uint32_t DevelopmentAccessMs = 12000;
+constexpr uint32_t WebSwdQuietMs = 1000;
 uint32_t milliseconds() { return esp_timer_get_time() / 1000; }
 [[noreturn]] void sleep() {
     gpio_reset_pin(Transmit);
@@ -100,6 +101,7 @@ public:
     [[noreturn]] void run(Mode resume, bool developmentBoot) {
         const auto boot = milliseconds();
         uint32_t reconnectAt = boot;
+        uint32_t lastInputAt = boot;
         uint32_t bridgeActivity = bridge_.activity();
         SleepTimer sleepTimer(boot);
         bool initialized = resume != Mode::Off || developmentBoot;
@@ -117,6 +119,7 @@ public:
                 if (available > 0) count += available;
             }
             auto now = milliseconds();
+            if (count > 0) lastInputAt = now;
             if (initialized) {
                 if (network_.developmentAllowed() && now - developmentStatusAt_ >= DevelopmentAccessMs)
                     network_.clearDevelopmentAccess();
@@ -183,18 +186,8 @@ public:
                 if (frame.command == Command::EnterSwd) {
                     if (!sleepTimer.pending() && !portal_.updating() && !frame.size && haveReply_ && reply_.command == Command::PrepareSwd &&
                         frame.sequence == uint8_t(reply_.sequence + 1u) && prepared_ && int32_t(now - prepared_) < 0) {
-                        uart_driver_delete(Uart);
-                        gpio_reset_pin(Transmit);
-                        gpio_reset_pin(Receive);
-                        network_.clearDevelopmentAccess();
-                        vTaskDelay(25); // The STM32 restores both pins to SWD after sending the commit.
-                        probe();
-                        startUart();
-                        wire_.reset();
-                        speed_ = fetches_ = 0;
-                        switchTo_ = SpeedCount;
-                        linked = haveReply_ = false;
-                        prepared_ = 0;
+                        switchToProbe(false);
+                        linked = false;
                         reconnectAt = now = milliseconds();
                         sleepTimer.activity(now);
                         break;
@@ -220,13 +213,23 @@ public:
             // Give the instrument time to fetch the sleep status. A continuous capture can defer
             // replies indefinitely, so the ESP still sleeps when the grace period expires.
             if (sleepConfirmed || sleepTimer.due(now)) break;
+            const auto swdReady = [&] {
+                // A connected instrument may hold SWCLK as a UART output while waiting for a trigger.
+                return network_.developmentEnabled() && !linked && now - reconnectAt >= WebSwdQuietMs &&
+                       now - lastInputAt >= WebSwdQuietMs && !portal_.updating() && !files_.active();
+            };
             PortalRequest change;
             if (network_.receive(change)) {
-                apply(change, now);
+                if (change.action == PortalRequest::Action::StartSwd) {
+                    if (swdReady()) {
+                        portal_.swdResult(switchToProbe(true));
+                        reconnectAt = now = milliseconds();
+                    }
+                } else apply(change, now);
                 sleepTimer.activity(now);
             }
             network_.poll(now);
-            portal_.poll(network_.ipv4() != 0);
+            portal_.poll(network_.ipv4() != 0, swdReady());
             bluetooth_.poll(now);
         }
         uart_wait_tx_done(Uart, pdMS_TO_TICKS(60) + 1);
@@ -236,9 +239,27 @@ public:
     }
 
 private:
-    void probe() {
+    bool switchToProbe(bool checkReadoutProtection) {
+        uart_wait_tx_done(Uart, pdMS_TO_TICKS(10) + 1);
+        uart_driver_delete(Uart);
+        gpio_reset_pin(Transmit);
+        gpio_reset_pin(Receive);
+        network_.clearDevelopmentAccess();
+        vTaskDelay(pdMS_TO_TICKS(25) + 1); // Let the STM32 finish handing off its pins.
+        const bool started = probe(checkReadoutProtection);
+        startUart();
+        wire_.reset();
+        speed_ = fetches_ = 0;
+        switchTo_ = SpeedCount;
+        haveReply_ = false;
+        prepared_ = 0;
+        return started;
+    }
+
+    bool probe(bool checkReadoutProtection = false) {
         {
             SwdService service(bridge_, milliseconds());
+            if (checkReadoutProtection && !service.readoutUnprotected()) return false;
             const uint32_t timeout = (network_.idle() ? network_.idle() : 5u) * 60000u;
             portal_.stop();
             bluetooth_.disconnect();
@@ -256,6 +277,7 @@ private:
         bluetooth_.disconnect();
         network_.useDebugPort(false);
         bridge_.close();
+        return true;
     }
 
     void status(uint8_t requestFlags) {
@@ -337,6 +359,7 @@ private:
         case PortalRequest::Action::WifiPower: network_.setWifiPower(request.power); break;
         case PortalRequest::Action::ApPassword: network_.setApPassword(request.password, now); break;
         case PortalRequest::Action::Development: network_.setDevelopment(request.mode, now); break;
+        case PortalRequest::Action::StartSwd: break; // Handled in the main loop with the GPIO link state.
         }
     }
     void handle(const Frame &r, uint32_t now) {

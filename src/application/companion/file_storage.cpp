@@ -1,5 +1,4 @@
 #include "openosc/companion/file_storage.hpp"
-#if defined(__arm__)
 #include "openosc/storage/open_readers.hpp"
 #include "openosc/storage/font_pack_file.hpp"
 #include "openosc/ui/external_fonts/external_fonts.hpp"
@@ -52,17 +51,26 @@ namespace {
 FileStorage *workspace = nullptr;
 bool ready = false, mayWrite = false;
 }
-void releaseFileStorage() {
-    if (!workspace) return;
-    workspace->close();
+bool releaseFileStorage() {
+    if (!workspace) return true;
+    const bool closed = workspace->close();
     workspace->~FileStorage();
     lv_free(workspace);
     workspace = nullptr;
+    return closed;
+}
+bool suspendFileStorage() {
+    ready = mayWrite = false;
+    return releaseFileStorage();
 }
 void serviceFileStorage(uint32_t now, bool mounted, bool mayModify) {
-    ready = mounted;
+    if (!mounted) {
+        suspendFileStorage();
+        return;
+    }
+    ready = true;
     mayWrite = mayModify;
-    if (workspace && (!ready || workspace->expired(now))) releaseFileStorage();
+    if (workspace && workspace->expired(now)) releaseFileStorage();
 }
 void answerFileStorage(const Frame &request, Frame &reply, uint32_t now) {
     reply = {};
@@ -74,25 +82,30 @@ void answerFileStorage(const Frame &request, Frame &reply, uint32_t now) {
     if (workspace && ready) {
         workspace->admission(mayWrite);
         workspace->answer(request, reply, now);
-        if (request.data[2] == uint8_t(Operation::Close)) releaseFileStorage();
+        if (request.data[2] == uint8_t(Operation::Close) && !releaseFileStorage()) reply.data[1] = uint8_t(Status::Io);
     } else {
         reply.size = 2;
         reply.data[0] = request.data[1];
         reply.data[1] = uint8_t(request.data[2] == uint8_t(Operation::Close) ? Status::Ok : Status::Busy);
     }
 }
-void FileStorage::close() {
-    if (openDirectory_) f_closedir(&directory_);
-    if (download_ || upload_) f_close(&file_);
+bool FileStorage::close() {
+    const bool directoryClosed = !openDirectory_ || f_closedir(&directory_) == FR_OK;
+    const bool fileClosed = !(download_ || upload_) || f_close(&file_) == FR_OK;
+    bool closed = directoryClosed && fileClosed;
     if (download_) {
         --storage::openReaders;
         --storage::screenshotReaders;
         --storage::captureReaders;
     }
-    if (staged_) f_unlink(Stage);
+    if (closed && staged_) {
+        const auto removed = f_unlink(Stage);
+        closed = removed == FR_OK || removed == FR_NO_FILE;
+    }
     download_ = upload_ = openDirectory_ = staged_ = false;
     pathSize_[0] = pathSize_[1] = 0;
     entry_.fname[0] = 0;
+    return closed;
 }
 void FileStorage::answer(const Frame &request, Frame &reply, uint32_t now) {
     // The first byte is the outer link result. The next byte identifies the one queued request.
@@ -148,8 +161,8 @@ FileStorage::Status FileStorage::finishUpload() {
     if (!upload_ || left_) return Status::Invalid;
     if (!mayModify_) return Status::Busy;
     const auto closed = f_close(&file_);
-    upload_ = false;
     if (closed != FR_OK) return status(closed);
+    upload_ = false;
     const auto result = f_rename(Stage, path_[0]);
     if (result == FR_OK) staged_ = false;
     return status(result);
@@ -217,4 +230,3 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
     }
 }
 }
-#endif

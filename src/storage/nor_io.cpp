@@ -7,12 +7,16 @@
 namespace openosc {
 bool NorFlash::fail(const char* message) { error_ = message; return false; }
 
-bool NorFlash::ready(uint32_t timeoutMs) {
+bool NorFlash::readStatus(uint8_t& status) {
     const uint8_t command = 0x05;
+    return bus_.transaction(&command, 1, nullptr, &status, 1) || fail("NOR STATUS READ FAILED");
+}
+
+bool NorFlash::ready(uint32_t timeoutMs) {
     const uint32_t start = Board::milliseconds();
     uint8_t status = 0;
     do {
-        if (!bus_.transaction(&command, 1, nullptr, &status, 1)) return fail("NOR STATUS READ FAILED");
+        if (!readStatus(status)) return false;
         if (!(status & 1)) return true;
         Board::service();
         CooperativeService::poll(Board::milliseconds());
@@ -22,10 +26,10 @@ bool NorFlash::ready(uint32_t timeoutMs) {
 
 bool NorFlash::writeEnable() {
     if (!ready()) return false;
-    const uint8_t command = 0x06, read = 0x05;
+    const uint8_t command = 0x06;
     uint8_t status = 0;
     if (!bus_.transaction(&command, 1, nullptr, nullptr, 0)
-        || !bus_.transaction(&read, 1, nullptr, &status, 1) || !(status & 2))
+        || !readStatus(status) || !(status & 2))
         return fail("NOR WRITE ENABLE FAILED");
     return true;
 }

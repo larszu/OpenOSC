@@ -15,13 +15,14 @@ void Painter::spectrum() {
     if (!result.valid) {
         const auto policy=ui::TextPolicy::faces(ui::Elements::font(12),ui::Elements::font(11));
         const auto message=ui::TextFit::choose(ui::TextCandidates::of(TextId::PlotFftUnavailable),policy,width-8,LabelBox::Height);
-        if (message.fits() && height>=LabelBox::Height)
-            text(message.text,4,std::min(18,height-LabelBox::Height),palette_.readout,message.width+2,true,message.face ? 11 : 12);
+        const int rows = height - noteHeight_;
+        if (message.fits() && rows >= LabelBox::Height)
+            text(message.text,4,noteHeight_ + std::min(18,rows-LabelBox::Height),palette_.readout,message.width+2,true,message.face ? 11 : 12);
         return;
     }
     const auto color=palette_.channel(options.channel);
     trace(model_.storage().fft,model_.options().mode==Mode::SpectrumOverlay ? palette_.math : color,255,1,Style::Vectors);
-    if (width<140 || height<60) return;
+    if (width<140 || height-noteHeight_<60) return;
     constexpr const char *windows[]={"Rect","Hann","Hamming","Blackman"};
     char label[64],value[32];
     const unsigned channelNumber=palette_.view.number(options.channel);
@@ -49,7 +50,7 @@ void Painter::spectrum() {
         Format::quantity(result.maximum/.85*factor,channel.calibrated ? "Vpk" : "cnt",value,sizeof value,3);
     }
     // The top line: 0 Hz left, the header centred, the span's end right; the trace's lower edge stays clear.
-    spectrumLabels_=SpectrumLabels::of(width,height,w,lw,hw,dbfs,dbfs ? 0 : ui::Elements::textWidth(value)+2);
+    spectrumLabels_=SpectrumLabels::of(width,height,w,lw,hw,dbfs,dbfs ? 0 : ui::Elements::textWidth(value)+2,noteHeight_);
     const auto &l=spectrumLabels_;
     text(label,l.caption.x,l.caption.y,color,w,true,labelSize);
     text(low,l.low.x,l.low.y,palette_.readout,lw,true);

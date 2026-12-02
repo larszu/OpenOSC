@@ -7,7 +7,7 @@ class FileStorage {
 public:
     void admission(bool mayModify) { mayModify_ = mayModify; }
     bool expired(uint32_t now) const { return now - activity_ >= 8000; }
-    void close();
+    bool close();
     void answer(const Frame &request, Frame &reply, uint32_t now);
 private:
     using Status = files::Status;
@@ -26,6 +26,7 @@ private:
     FIL file_{};
 };
 void serviceFileStorage(uint32_t now, bool mounted, bool mayModify);
-void releaseFileStorage();
+bool suspendFileStorage();
+bool releaseFileStorage();
 void answerFileStorage(const Frame &request, Frame &reply, uint32_t now);
 }

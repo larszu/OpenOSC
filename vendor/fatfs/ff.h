@@ -426,6 +426,7 @@ void ff_mutex_give (int vol);		/* Unlock sync object */
 #define FM_EXFAT	0x04
 #define FM_ANY		0x07
 #define FM_SFD		0x08
+#define FM_ALIGN_METADATA 0x10	/* OpenOSC: place the FAT copies on separate erase blocks. */
 
 /* Filesystem type (FATFS.fs_type) */
 #define FS_FAT12	1

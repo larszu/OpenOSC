@@ -12,7 +12,7 @@ bool ShutdownSequence::begin(ShutdownAction action, uint32_t now, Steps &steps) 
     if (active() || action == ShutdownAction::None) return false;
     action_ = action; problems_ = 0;
     phase_ = Phase::Screenshot; deadline_ = now + ScreenshotMs;
-    steps.prepare();
+    if (!steps.prepare()) problems_ |= StorageNotFinished;
     service(now, steps);
     return true;
 }

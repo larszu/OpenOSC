@@ -9,6 +9,7 @@ public:
     FatCheckOperation(BlockDevice& disk, Display& screen) : disk_(disk), checker_(disk_, *this), screen_(screen) {}
     bool inspect();
     bool repair();
+    bool restoreMirror(); // Checker::restoreMirror, against the report the user confirmed.
     bool reconcile() { return checker_.reconcileMetadata(); } // Dirty flag and BPB label only; see Checker.
     const fat::Report& report() const { return checker_.report(); }
     const char* error() const { return checker_.error(); }

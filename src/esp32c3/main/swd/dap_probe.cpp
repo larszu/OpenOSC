@@ -12,6 +12,7 @@ constexpr uint32_t Ap = DAP_TRANSFER_APnDP, Read = DAP_TRANSFER_RnW;
 constexpr uint32_t Csw = 0, Tar = 4, Drw = 12; // MEM-AP bank 0
 constexpr uint32_t PowerRequest = 0x50000000, PowerAck = 0xa0000000;
 constexpr uint32_t Cpuid = 0xe000ed00, Dhcsr = 0xe000edf0, Demcr = 0xe000edfc, FpCtrl = 0xe0002000;
+constexpr uint32_t FlashOptions = 0x5200201c;
 constexpr uint32_t DebugKey = 0xa05f0000, DebugEnabled = 1, Halt = 2, MaskInterrupts = 8, Halted = 1u << 17;
 constexpr uint32_t VectorCatch = 0x7f1;
 
@@ -99,6 +100,15 @@ void DapProbe::reserve() {
 }
 
 void DapProbe::disconnect() { DAP_Setup(); }
+
+bool DapProbe::readoutUnprotected() {
+    DebugMemory memory;
+    uint32_t cpu, options;
+    const bool allowed = memory.attach() && memory.readWord(Cpuid, cpu) && (cpu & 0xff00fff0) == 0x4100c270 &&
+                         memory.readWord(FlashOptions, options) && ((options >> 8) & 0xff) == 0xaa;
+    disconnect();
+    return allowed;
+}
 
 bool DapProbe::detachTarget() {
     if (!usedDebugPort_) return true;

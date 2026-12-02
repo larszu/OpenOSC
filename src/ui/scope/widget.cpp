@@ -131,16 +131,16 @@ static bool overlayLabel(lv_obj_t *label, const char *text, uint32_t color, uint
     return changed;
 }
 void WaveformWidget::note(const char *text, uint32_t color) {
-    if (note_ && overlayLabel(note_, text, color, palette_.background)) sizeNote();
+    if (!note_) return;
+    const bool wasVisible = !lv_obj_is_hidden(note_);
+    if (overlayLabel(note_, text, color, palette_.background)) sizeNote();
+    if (wasVisible != bool(*text) && options().showsSpectrum()) lv_obj_invalidate(object_);
 }
 int WaveformWidget::noteRoom() const {
-    if (options().showsSpectrum()) {
-        const int width = object_ ? plot::PlotFrame::plotWidth(lv_obj_get_width(object_)) : plot::PlotFrame::PlotWidth;
-        return std::max(0, width - 2 * NotePadding);
-    }
     const auto area = plotArea();
     const int width = object_ ? lv_area_get_width(&area) : plot::PlotFrame::PlotWidth;
-    return std::max(0, width - plot::PlotFrame::Right - NotePlotRight - plot::PlotFrame::Left - 2 * NotePadding);
+    const int inset = options().showsSpectrum() ? 0 : plot::PlotFrame::Right + NotePlotRight + plot::PlotFrame::Left;
+    return std::max(0, width - inset - 2 * NotePadding);
 }
 void WaveformWidget::sizeNote() {
     const int width = std::min(ui::Elements::textWidth(lv_label_get_text(note_)), noteRoom()) + 2 * NotePadding;
@@ -164,7 +164,7 @@ void WaveformWidget::setFrame(const scope::FrameView &frame) {
     const auto before = model_.statistics().projections;
     const bool dirty = model_.needsFrame();
     model_.project(frame, plot::PlotFrame::plotWidth(lv_obj_get_width(object_)),
-                   plot::PlotFrame::plotHeight(lv_obj_get_height(object_), options().showsSpectrum()),
+                   plot::PlotFrame::plotHeight(lv_obj_get_height(object_)),
                    held_ ? frozenAt_ : lv_tick_get(), held_ ? nullptr : cache_);
     if (dirty || model_.needsFrame() || before != model_.statistics().projections)
         lv_obj_invalidate(object_);
@@ -213,7 +213,7 @@ void WaveformWidget::placeLabels() {
     const auto area = plot::Painter::plotArea(frame, model_.options());
     const int left = area.x1 - frame.x1 + 1, top = area.y1 - frame.y1 + 1;
     sizeNote();
-    if (options().showsSpectrum()) lv_obj_align(note_, LV_ALIGN_TOP_RIGHT, -plot::PlotFrame::Right, 0);
+    if (options().showsSpectrum()) lv_obj_align(note_, LV_ALIGN_TOP_RIGHT, area.x2 - frame.x2, top - 1);
     else lv_obj_align(note_, LV_ALIGN_TOP_RIGHT, area.x2 - frame.x2 - NotePlotRight, top);
     lv_obj_align(counter_, LV_ALIGN_TOP_LEFT, left, top);
 }
@@ -224,7 +224,9 @@ void WaveformWidget::draw(lv_event_t *event) {
     int counterHeight = 0;
     if (self.model_.options().math != plot::Math::Off && self.counter_ && !lv_obj_is_hidden(self.counter_))
         counterHeight = lv_obj_get_height(self.counter_);
-    plot::Painter(lv_event_get_layer(event), area, self.model_, self.palette_, self.inlineScales_, self.triggerMark_, counterHeight).draw();
+    const int noteHeight = self.note_ && !lv_obj_is_hidden(self.note_) ? lv_obj_get_height(self.note_) : 0;
+    plot::Painter(lv_event_get_layer(event), area, self.model_, self.palette_, self.inlineScales_, self.triggerMark_,
+                  counterHeight, noteHeight).draw();
 }
 void WaveformWidget::cover(lv_event_t *event) {
     auto *info = static_cast<lv_cover_check_info_t *>(lv_event_get_param(event));

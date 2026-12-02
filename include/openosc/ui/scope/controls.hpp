@@ -75,11 +75,13 @@ public:
     unsigned choices(unsigned row) const;
     unsigned choice(unsigned row) const;
     void choiceName(unsigned row, unsigned index, char *output, size_t capacity) const;
+    bool chooseFftSource(unsigned index);
     void adjust(unsigned row, int direction, bool fine = true);
     int32_t number(unsigned row) const;
     void setNumber(unsigned row, int32_t value);
 private:
     static constexpr int32_t PpbPerPermille = Options::PanFull / 1000;
+    unsigned fftInput(unsigned index) const;
     void adjustPan(int direction, bool fine);
     int8_t panEditSign_ = 0;
     uint8_t panEditRepeats_ = 0;

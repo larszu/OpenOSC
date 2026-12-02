@@ -20,6 +20,7 @@ public:
     static constexpr uint32_t QuietMs = 500, PulseMs = 30000;
     uint32_t sectorSize() const { return sectorSize_; }
     uint32_t sectorCount() const { return nor_.geometry().capacity / sectorSize_; }
+    uint32_t eraseBlockSize() const { return nor_.geometry().eraseSize; }
     MediaOwner owner() const { return owner_; }
     bool setOwner(MediaOwner owner); // Flushes first (false: still Local). The host (its interrupt) writes through.
     const char* error() const { return nor_.error(); }

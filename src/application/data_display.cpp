@@ -226,7 +226,7 @@ void ApplicationController::displayData(uint32_t now) {
         }
         options=view_.waveform().options();
         // The next capture's settings do not change what a held record contains.
-        if (!channelShown(options.spectrum.channel)) {
+        if (options.showsSpectrum() && !channelShown(options.spectrum.channel) && channelShown(options.spectrum.channel ^ 1)) {
             options.spectrum.channel ^= 1;
             view_.waveform().configure(options);
         }

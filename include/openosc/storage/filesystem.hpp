@@ -8,7 +8,7 @@ public:
     explicit Filesystem(BlockDevice& disk) : disk_(disk) {}
     bool mount(bool count = true);
     bool unmount();
-    bool prepareDirectories(); // storage::prepareLayout(): empty factory root dirs removed, /openosc tree.
+    bool prepareDirectories(); // Create the OpenOSC directories if needed.
     // Every mount OpenOSC uses; `mounted` after f_mount either way (boot mark; flashStatus tells failure).
     bool mountPrepared(void (*mounted)() = nullptr) {
         const bool ok = mount(false);
@@ -19,6 +19,7 @@ public:
     BlockDevice& device() { return disk_; } // Its sectors under the volume (FileExtents).
     uint32_t freeBytes() const { return freeBytes_; }
     FRESULT result() const { return result_; }
+    FRESULT layoutResult() const { return layoutResult_; }
     bool refreshFree();
     bool service(uint32_t now, bool idle) { return disk_.service(now, idle); } // The block cache's idle pulse.
 private:
@@ -26,6 +27,7 @@ private:
     FATFS fs_{};
     uint32_t freeBytes_ = 0;
     FRESULT result_ = FR_NOT_READY;
+    FRESULT layoutResult_ = FR_OK;
     bool mounted_ = false;
 };
 }

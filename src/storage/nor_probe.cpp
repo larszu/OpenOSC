@@ -56,6 +56,10 @@ bool NorFlash::probeSfdp() {
 
 bool NorFlash::initialize() {
     if (!bus_.initialize()) return fail("SPI4 INITIALIZATION FAILED");
+    // A warm MCU reset can leave the NOR erasing or programming. Status reads still work while busy.
+    // A floating bus reads 0xFF. Try the ID immediately so missing hardware is detected without waiting.
+    uint8_t status = 0;
+    if (!readStatus(status) || (status != 0xff && (status & 1) && !ready())) return false;
     const uint8_t command = 0x9f;
     uint8_t id[3];
     if (!bus_.transaction(&command, 1, nullptr, id, sizeof id)) return fail("NOR ID READ FAILED");
@@ -73,10 +77,10 @@ bool NorFlash::initialize() {
         if (!writeEnable()) return false;
         const uint8_t enter = 0xb7;
         if (!bus_.transaction(&enter, 1, nullptr, nullptr, 0)) return fail("NOR ADDRESS MODE FAILED");
+        if (!ready()) return false;
         geometry_.fourByte = true;
         enteredFourByte_ = true;
     }
-    if (!ready()) return false;
     boot_diagnostics.norBytes = geometry_.capacity;
     error_ = nullptr;
     return true;

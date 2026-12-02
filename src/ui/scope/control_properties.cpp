@@ -80,7 +80,8 @@ void Controls::name(unsigned row, char *text, size_t capacity) const {
 unsigned Controls::choices(unsigned row) const {
     switch (row) {
     case Section: return unsigned(Group::Count);
-    case Channel: case FftSource: case FftScale: case CounterEstimate: case CounterTimed: case MathCoupling: return 2;
+    case Channel: case FftScale: case CounterEstimate: case CounterTimed: case MathCoupling: return 2;
+    case FftSource: return 1U + enabled[0] + enabled[1];
     case View: case GridStyle: case Average: case FftWindow: return 4;
     case TraceStyle: case MathTrace: case TraceInterpolation: case SampleReduction: case CounterSource: case CounterAverage: return 3;
     case CounterDecimals: return 1 + CounterOptions::MaximumDecimals - CounterOptions::MinimumDecimals + 1; // Auto, 2..6.
@@ -108,7 +109,9 @@ unsigned Controls::choice(unsigned row) const {
     case MathCoupling: return o.mathView.removeDc;
     case SampleReduction: return unsigned(o.reduction);
     case TraceInterpolation: return unsigned(o.interpolation);
-    case FftSource: return o.spectrum.channel;
+    case FftSource:
+        if (!o.showsSpectrum() || (!enabled[0] && !enabled[1])) return 0;
+        return enabled[0] && enabled[1] ? view.number(o.spectrum.channel) : 1;
     case FftWindow: return unsigned(o.spectrum.window);
     case FftScale: return unsigned(o.spectrum.scale);
     case PeakHold: return o.peakHold;
@@ -141,7 +144,11 @@ void Controls::choiceName(unsigned row, unsigned i, char *text, size_t capacity)
     const auto take = [&](const T *names, unsigned n) { i18n::copy(text, capacity, i < n ? names[i] : T::Count); };
     switch (row) {
     case Section: i18n::copy(text, capacity, groupId(i)); break;
-    case Channel: case FftSource: std::snprintf(text, capacity, "CH%u", view.number(i)); break;
+    case Channel: std::snprintf(text, capacity, "CH%u", view.number(i)); break;
+    case FftSource:
+        if (i && i < choices(row)) std::snprintf(text, capacity, "CH%u", view.number(fftInput(i)));
+        else i18n::copy(text, capacity, i ? T::Count : T::Off);
+        break;
     case CounterSource: // Off, then each input by its on-screen number.
         if (i == 1 || i == 2) std::snprintf(text, capacity, "CH%u", view.number(i - 1));
         else i18n::copy(text, capacity, i ? T::Count : T::Off);

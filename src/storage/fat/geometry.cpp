@@ -38,6 +38,7 @@ bool Volume::parse(uint32_t start, uint32_t limit) {
 }
 bool Volume::open() {
     error_ = nullptr; dirty_ = false; cachedSector_ = 0xffffffff;
+    source_ = FatSource::Active; mismatch_ = erasedActive_ = nullptr; mapSectors_ = 0;
     uint32_t size = disk_.sectorSize();
     if (size < 512 || size > 4096 || (size & (size - 1))) return fail("UNSUPPORTED SECTOR SIZE");
     if (uint64_t(size) * disk_.sectorCount() > 0xffffffffULL) return fail("FAT DISK TOO LARGE");

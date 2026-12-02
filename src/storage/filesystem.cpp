@@ -8,6 +8,7 @@ bool Filesystem::mount(bool count) {
     registerFatDevice(&disk_);
     result_ = f_mount(&fs_, "", 1);
     mounted_ = result_ == FR_OK;
+    layoutResult_ = FR_OK;
     if (mounted_ && count) refreshFree();
     return mounted_;
 }
@@ -19,12 +20,10 @@ bool Filesystem::unmount() {
     return result_ == FR_OK;
 }
 bool Filesystem::prepareDirectories() {
-    result_ = storage::prepareLayout(); // Empty factory root directories out, the whole /openosc tree in.
-    if (result_ == FR_OK) return refreshFree();
-    const FRESULT failed = result_;
-    refreshFree(); // The one free count of mountPrepared, also when the layout failed.
-    result_ = failed;
-    return false;
+    layoutResult_ = storage::prepareLayout();
+    const bool counted = refreshFree();
+    if (layoutResult_ != FR_OK) result_ = layoutResult_;
+    return layoutResult_ == FR_OK && counted;
 }
 bool Filesystem::refreshFree() {
     if (!mounted_) return false;

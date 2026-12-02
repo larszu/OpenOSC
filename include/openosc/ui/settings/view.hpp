@@ -10,6 +10,8 @@ namespace openosc {
 struct DeviceInfo {
     uint32_t jedec = 0, capacity = 0, freeBytes = 0;
     bool storageReady = false;
+    unsigned storageResult = 0, layoutResult = 0;
+    const char *norError = nullptr;
 };
 namespace ui {
 class SettingsView {

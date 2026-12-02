@@ -27,7 +27,7 @@ void Formatter::service() {
     }
     if (state_==State::Filesystem) {
         // Whole local medium as one superfloppy (no partition table: a previous one is replaced), two FAT
-        // copies, data area and clusters aligned to the NOR's 4 KiB erase sector. Clusters of 4 KiB first;
+        // copies on separate 4 KiB NOR erase blocks, with aligned clusters and data area. Clusters of 4 KiB first;
         // f_mkfs does not choose another size for a given one, so where its cluster count falls between
         // FAT12 and FAT16 after the metadata (16 MiB in 4096-byte sectors: 4096 estimated, 4085 left) it
         // refuses before writing anything (FR_MKFS_ABORTED) and the next erase-aligned size is tried.
@@ -35,7 +35,7 @@ void Formatter::service() {
         FRESULT result=FR_MKFS_ABORTED;
         for (const UINT cluster : ClusterBytes) {
             if (cluster<sectorBytes_) continue;
-            const MKFS_PARM parameters={FM_FAT|FM_FAT32|FM_SFD,2,EraseBytes/sectorBytes_,512,cluster};
+            const MKFS_PARM parameters={FM_FAT|FM_FAT32|FM_SFD|FM_ALIGN_METADATA,2,EraseBytes/sectorBytes_,512,cluster};
             result=f_mkfs("",&parameters,workspace,sizeof workspace);
             if (result!=FR_MKFS_ABORTED) break;
         }

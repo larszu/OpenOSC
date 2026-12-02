@@ -92,7 +92,7 @@ private:
     const lv_font_t *statusFace_ = nullptr, *statusNominal_ = nullptr;
     uint32_t statusRevision_ = 0;
     int statusX_ = StatusBarLayout::StatusX, statusWidth_ = 0, statusRight_ = 0;
-    bool overlay_ = false, decoderShown_ = false, scopeSquare_ = false, scopeSpectrum_ = false;
+    bool overlay_ = false, decoderShown_ = false, scopeSquare_ = false;
     decoding::View decoderView_ = decoding::View::Table;
     MeasurementMode mode_ = MeasurementMode::Oscilloscope;
     ScopeArrangement scopeOrder_;
