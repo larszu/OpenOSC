@@ -42,6 +42,7 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
     spectrum["scale"]=o.spectrum.scale==scope::SpectrumScale::Dbfs ? "dbfs" : "linear";
     spectrum["remove_dc"]=o.spectrum.removeDc;
     if (o.spectrum.fullRate) spectrum["full_rate"]=true;
+    if (o.spectrum.averages>1) spectrum["averages"]=o.spectrum.averages; // GitHub #335: written only when on.
     auto counter=root.createNestedObject("counter");
     counter["source"]=o.counter.source; counter["average"]=o.counter.average; counter["ppm"]=o.counter.ppm;
     if (o.counter.estimate) counter["estimate"]=o.counter.estimate; // #172, #173: written only when on.
@@ -60,6 +61,7 @@ void PlotJson::encode(JsonObject root, const plot::Options &o) {
         static constexpr const char *grades[] = {"off", "colors", "mono"};
         item["grade"] = grades[unsigned(c.grade) % 3];
         if (c.gradeColor != plot::ChannelOptions::InheritColor) item["grade_color"] = ColorCatalog::swatch(c.gradeColor).key;
+        if (c.densityDuration) item["density_duration_ms"] = c.densityDurationMs();
     }
     auto cursor = root.createNestedObject("cursors");
     const auto &c = o.cursors;

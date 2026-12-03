@@ -2,6 +2,8 @@
 #include "openosc/data/decimal.hpp"
 #include "openosc/acquisition/readouts.hpp"
 #include "openosc/acquisition/record_depths.hpp"
+#include "openosc/acquisition/bode.hpp"
+#include "openosc/acquisition/spectrum.hpp"
 #include "openosc/ui/scope/plot_frame.hpp"
 #include "openosc/ui/scope/screen_readouts.hpp"
 #include <algorithm>
@@ -69,7 +71,7 @@ struct ScreenJob {
         return column == width;
     }
 };
-// One workspace in ITCM: record readouts, screen readouts or a complete preview.
+// One workspace in ITCM: record or screen readouts, a complete preview, or an analysis snapshot.
 constexpr size_t MeasureBytes = std::max(sizeof(scope::RecordReadouts), sizeof(ScreenJob));
 alignas(8) __attribute__((section(".scpi_measure"))) unsigned char measureStorage[MeasureBytes];
 static_assert(alignof(scope::RecordReadouts) <= 8 && alignof(ScreenJob) <= 8);
@@ -87,6 +89,77 @@ bool otherOwner(const void *self, uint32_t now) {
     dropJob(); return false; // Its owner's stepMeasure sees the job gone (-230).
 }
 constexpr uint32_t MeasureSlice = 32768;     // Record positions a poll (ReadoutScheduler::SlicePoints).
+constexpr unsigned BodeRowBytes = 16;
+static_assert(BodeRowBytes * scope::BodeSettings::MaximumPoints <= MeasureBytes);
+static_assert(4 * (scope::SpectrumStorage::Capacity / 2 + 1) <= MeasureBytes);
+void littleWord(uint8_t *out, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) out[i] = uint8_t(value >> (8 * i));
+}
+void littleFloat(uint8_t *out, float value) {
+    static_assert(sizeof(float) == sizeof(uint32_t));
+    uint32_t word;
+    std::memcpy(&word, &value, sizeof word);
+    littleWord(out, word);
+}
+}
+void Engine::openAnalysisBlock(const char *metadata, unsigned bytes) {
+    char length[12];
+    const int digits = std::snprintf(length, sizeof length, "%u", unsigned(std::strlen(metadata)) + bytes);
+    reply("#%d%s%s", digits, length, metadata);
+    previewOwner = this;
+    waveStage_ = measureStorage;
+    waveAt_ = 0;
+    waveEnd_ = uint16_t(bytes);
+    binaryBytes_ = bytes;
+    binarySent_ = 0;
+    peakStream_ = binary_ = true; // A complete staged block. No frame or refill is needed.
+}
+
+bool Engine::analysisDataCommand(const Command &c) {
+    const bool spec = Header::matches(c.header, "WAVeform:SPECtrum");
+    const bool bode = Header::matches(c.header, "BODE:DATA");
+    const bool status = Header::matches(c.header, "BODE:STATus");
+    if (!spec && !bode && !status) return false;
+    if (!c.query) { error(-109); return true; }
+    if (!status && (previewOwner || measureOwner)) { error(-200, true); return true; }
+
+    if (spec) {
+        const auto s = backend_.spectrumReading();
+        static constexpr const char *Windows[] = {"RECT", "HANN", "HAMMING", "BLACKMAN"};
+        if (!s.amplitudes || !s.bins || s.bins > scope::SpectrumStorage::Capacity / 2 + 1 ||
+            s.window >= sizeof Windows / sizeof *Windows) { error(-221, true); return true; }
+        char bin[32], peak[32] = "NAN", scale[32], metadata[140];
+        if (!Decimal::number(s.binHz, bin, sizeof bin) ||
+            (s.hasPeak && !Decimal::number(s.peakHz, peak, sizeof peak)) ||
+            !Decimal::number(s.voltsPerCode, scale, sizeof scale)) { error(-230, true); return true; }
+        const int size = std::snprintf(metadata, sizeof metadata, "%lu,CHAN%u,%u,%s,%s,%s,%s,%u\n",
+                                      static_cast<unsigned long>(s.revision), s.channel, s.bins,
+                                      bin, peak, scale, Windows[s.window], s.averaged);
+        if (size < 0 || size_t(size) >= sizeof metadata) { error(-200, true); return true; }
+        for (unsigned i = 0; i < s.bins; ++i) littleFloat(measureStorage + 4 * i, s.amplitudes[i]);
+        openAnalysisBlock(metadata, 4 * s.bins);
+    } else {
+        const auto b = backend_.bodeReading();
+        if (status) reply("%s,%u,%u,%lu", b.state, b.points, b.measured, static_cast<unsigned long>(b.sweep));
+        else {
+            if (b.measured > scope::BodeSettings::MaximumPoints || (b.measured && !b.results)) {
+                error(-230, true); return true;
+            }
+            char metadata[48];
+            std::snprintf(metadata, sizeof metadata, "%s,%u,%u,%lu\n", b.state, b.points,
+                          b.measured, static_cast<unsigned long>(b.sweep));
+            for (unsigned i = 0; i < b.measured; ++i) {
+                const auto &point = b.results[i];
+                auto *row = measureStorage + i * BodeRowBytes;
+                littleFloat(row, point.frequencyHz);
+                littleFloat(row + 4, point.gainDb);
+                littleFloat(row + 8, point.phaseDeg);
+                littleWord(row + 12, point.flags);
+            }
+            openAnalysisBlock(metadata, BodeRowBytes * b.measured);
+        }
+    }
+    return true;
 }
 // The 15 values (8 digits, NAN: unknown; FC: a settled count), the clip flag and the f source.
 bool Engine::measured(const scope::Measurements &values, bool clipped, unsigned c, char *out, size_t size) {

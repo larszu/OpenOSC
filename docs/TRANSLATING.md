@@ -1,9 +1,9 @@
 # Translating OpenOSC
 
 The instrument's interface is available in English (the default and the fallback), Simplified Chinese,
-Russian and Spanish. Choose the language in **Settings → Language**. The list shows each language in
-its own name, the change applies at once without a restart, and the choice is saved with the other
-settings.
+Russian, Spanish and Ukrainian. Choose the language in **Settings → Language**. The list shows each
+language in its own name, the change applies at once without a restart, and the choice is saved with
+the other settings.
 
 This guide covers the locale files, the shorter versions of a text, the fonts, and the checks that run
 before a build.
@@ -14,7 +14,7 @@ before a build.
 | --- | --- |
 | `locales/languages.json` | The languages in menu order. English is first. `complete: true` makes a missing text an error. |
 | `locales/en.json` | Every text identifier and its English text: the reference for placeholders. |
-| `locales/<code>.json` | One language (`zh-CN`, `ru`, `es`). The file name is the language code. |
+| `locales/<code>.json` | One language (`zh-CN`, `ru`, `es`, `uk`). The file name is the language code. |
 | `scripts/i18n.py` | Validates the locales and generates the firmware tables. |
 | `include/openosc/i18n/text_id.hpp`, `src/i18n/catalog.cpp` | Generated tables (checked in, never edited by hand). |
 | `config/fonts.json`, `scripts/build_fonts.py` | Font sources, the characters each font carries, and the coverage check. |
@@ -38,6 +38,7 @@ A locale file:
   explains the context for translators and is not included in the firmware.
 - Identifiers are `lower_snake_case`. Texts are UTF-8 in Unicode NFC form, with no byte order mark,
   no leading or trailing spaces, and no control characters except `\n` for a second line in a notice.
+- Ukrainian text uses `ʼ` (U+02BC) as its apostrophe.
 - Placeholders are named: `{value}`, `{time}`. A translation uses the same names as English, in any
   order. Write `{{` and `}}` for literal braces. A text has at most four placeholders.
 - In `en.json`, a text with two or more placeholders lists them under `args` in the order the firmware
@@ -95,6 +96,10 @@ interfaces or fixed-width listings:
    The glyph bitmaps a language adds beyond English go to the font pack of the `.OSC` (see
    [Fonts](#fonts)), so they count against the storage drive.
 
+`pio run` builds with all registered languages for development. The release build creates an
+English-only `.OSC` and a separate English + one language `.OSC` for each registered translation
+on both models. Each bilingual file bundles the fonts it needs.
+
 ## Checks
 
 | Command | What it checks |
@@ -121,7 +126,7 @@ The layout contract that components follow (`ui::TextFit` in `include/openosc/ui
   and line breaks count exactly as they are drawn.
 - A component fits its text when the text, the font, the box or the language changes, never per frame.
 - Menu rows give a long name more of the row and keep the value whole. Soft key cards keep four
-  equal zones. A Settings breadcrumb keeps the current page and replaces outer pages with "…".
+  equal zones. A Settings breadcrumb keeps the current page and replaces outer pages with an ellipsis.
   Notices take two lines, in the condensed font if needed; a longer one grows upward to the status bar.
   A panel's notice takes up to three lines, and its rows move down.
 - Plots, the Bode view and the decoder table keep their geometry. Their labels use shorter versions.
@@ -150,5 +155,6 @@ and the bitmaps of ASCII, the default symbols, every character of the English te
 language's own name, so English and **Settings → Language** never depend on the pack. The other
 bitmaps, unchanged, form the font pack of the `.OSC` file. Recovery publishes it as
 `/openosc/FONTS/LNG-XXXXXXXX.FNT`, named by its CRC-32, and the firmware uses the pack it was built with.
-A refresh reads those glyphs through a small cache. A language whose texts use any of them (now
-Chinese, Russian and Spanish) needs the pack; while it is unavailable, the firmware uses English. The host tests (`pio test -e native_ui`) exercise the checked-in fonts and the glyph cache.
+A refresh reads those glyphs through a small cache. Chinese, Russian, Spanish and Ukrainian need the
+pack. While it is unavailable, the firmware uses English. The host tests (`pio test -e native_ui`)
+exercise the checked-in fonts and the glyph cache.

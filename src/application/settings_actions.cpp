@@ -130,7 +130,7 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
     if (chosen.language != prefs_.language) {
         if (selectLanguage(chosen.language)) {
             prefs_.language = chosen.language;
-            buildView();
+            rebuildView();
         } else view_.notify(Tooltip::Critical, tr(TextId::MsgLanguageFontsMissing), now); // Kept: the fonts are missing.
     }
     prefs_.clockIndicator = chosen.clockIndicator; // Shown or hidden on the next display pass.
@@ -139,7 +139,7 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
     // Swap CH1/CH2: relabelled at once, a held record included; no capture, option or readout changes.
     prefs_.swapChannels = chosen.swapChannels; view_.channelView(plot::ChannelView{prefs_.swapChannels != 0});
     prefs_.tooltipsHidden = chosen.tooltipsHidden; view_.tooltips(prefs_.tooltipsHidden); // A notice of a kind hidden goes now.
-    prefs_.scope.keys = chosen.scope.keys; // Read by the next AUTO, F2 or F4 stroke.
+    prefs_.scope.keys = chosen.scope.keys; // Scope key settings take effect on the next press.
     if (idle) { idle_.configure(prefs_.idle, now); dimmed_ = false; }
     applyBrightness();
     changed(now);

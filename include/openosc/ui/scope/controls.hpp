@@ -48,6 +48,7 @@ public:
         CounterTimed,    // CH1 below 5 kHz: Gate, Timed edges (GitHub #173).
         SquareGrid,      // GitHub #223: 10 x 5 square divisions instead of 10 x 8.
         CounterDecimals, // GitHub #229: Auto, or 2 to 6 digits after the decimal point.
+        FftAverages,     // GitHub #335: Off, 4, 16 or 64 frames in the FFT's power mean.
         Section,
         Count
     };

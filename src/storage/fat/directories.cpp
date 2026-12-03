@@ -5,6 +5,7 @@ namespace openosc::fat {
 bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsigned depth, bool repair, bool& ended) {
     const auto& g = volume_.geometry();
     if (!volume_.read(sector, buffer_)) return false;
+    observer_.checkpoint(); // A large directory tree can read many sectors between phase reports.
     if (!repair) fingerprint_.update(buffer_, g.sectorBytes);
     bool changed = false;
     for (unsigned i = 0; i < entries; ++i) {

@@ -18,12 +18,15 @@ void RecoveryController::repairFat() {
     views_.fatReport(fatCheck_.report());
 }
 void RecoveryController::fatReportKey(uint32_t key) {
-    if (key & Keypad::F4) { showMain(); return; }
-    if (!(key & Keypad::Menu)) return;
+    if (!(key & (Keypad::F4 | Keypad::Menu))) return;
     const auto& report = fatCheck_.report();
     // A restorable mirror is offered on its own; the ordinary repair stays refused until it is done.
     mirrorRestore_ = report.blocked() && report.mirrorRestorable;
-    if (!mirrorRestore_ && (report.blocked() || !report.fixes())) { showMain(); return; }
+    if ((key & Keypad::F4) || (!mirrorRestore_ && (report.blocked() || !report.fixes()))) {
+        if (updateFolderError_) prepareUpdateFolder();
+        showMain();
+        return;
+    }
     state_ = State::Confirm;
     yes_ = false;
     drawConfirm();

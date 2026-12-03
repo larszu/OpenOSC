@@ -3,7 +3,7 @@
 #include <cstdint>
 
 namespace openosc {
-// Settings > Display > Scope shortcuts: what AUTO and the F2 and F4 holds do on the waveform screen.
+// Settings > Display > Scope shortcuts on the waveform screen.
 struct ScopeKeys {
     // Quick: a tap starts Auto Setup (or cancels it), a 2 s hold enters Zoom & Pan. Classic: a tap
     // resets the pan (or cancels Auto Setup), a 2 s hold starts Auto Setup.
@@ -16,6 +16,7 @@ struct ScopeKeys {
     Reset reset = Reset::Home;
     Shortcut shortcut = Shortcut::Cursors;
     bool keepZoom = false; // Keep the horizontal zoom through Auto Setup and HOLD timebase changes.
+    bool invertScale = false; // Up and Right select smaller divisions on the Scale card (#317).
     static constexpr bool available(Shortcut s) {
         return s < Shortcut::Count && (s != Shortcut::Interleave || board::Current::Features.interleaveControl());
     }
@@ -23,7 +24,8 @@ struct ScopeKeys {
     Shortcut destination() const { return available(shortcut) ? shortcut : Shortcut::Cursors; }
     bool valid() const { return automatic < Auto::Count && reset < Reset::Count && available(shortcut); }
     bool operator==(const ScopeKeys &o) const {
-        return automatic == o.automatic && reset == o.reset && shortcut == o.shortcut && keepZoom == o.keepZoom;
+        return automatic == o.automatic && reset == o.reset && shortcut == o.shortcut && keepZoom == o.keepZoom &&
+               invertScale == o.invertScale;
     }
 };
 } // namespace openosc

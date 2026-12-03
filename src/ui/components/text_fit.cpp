@@ -41,6 +41,14 @@ lv_point_t TextFit::measure(const char *text, const lv_font_t *font, int maxWidt
 int TextFit::width(const char *text, const lv_font_t *font, int letterSpace) {
     return measure(text, font, LV_COORD_MAX, letterSpace).x;
 }
+int TextFit::capitalsTop(const lv_font_t *font, int height) {
+    if (!font) return 0;
+    const int line = lv_font_get_line_height(font);
+    lv_font_glyph_dsc_t capital;
+    if (!lv_font_get_glyph_dsc(font, &capital, 'H', 0)) return (height - line) / 2; // A face without capitals: its line.
+    const int foot = line - font->base_line - capital.ofs_y; // Under the capitals, from the line's top.
+    return (height - (2 * foot - int(capital.box_h))) / 2;
+}
 TextChoice TextFit::choose(const TextCandidates &candidates, const TextPolicy &policy, int width, int height) {
     TextChoice choice;
     const unsigned faces = policy.fontCount ? policy.fontCount : 1;
@@ -66,10 +74,11 @@ TextChoice TextFit::choose(const TextCandidates &candidates, const TextPolicy &p
               policy.ellipsis && !policy.critical ? TextChoice::Outcome::Ellipsis : TextChoice::Outcome::Overflow};
     return choice;
 }
-void TextFit::apply(lv_obj_t *label, const TextChoice &choice) {
+void TextFit::apply(lv_obj_t *label, const TextChoice &choice, lv_label_long_mode_t fittingMode) {
     if (std::strcmp(lv_label_get_text(label), choice.text)) lv_label_set_text(label, choice.text);
     if (choice.font && lv_obj_get_style_text_font(label, LV_PART_MAIN) != choice.font) lv_obj_set_style_text_font(label, choice.font, 0);
-    const auto mode = choice.outcome == TextChoice::Outcome::Wrapped    ? LV_LABEL_LONG_MODE_WRAP
+    const auto mode = choice.outcome == TextChoice::Outcome::Fits      ? fittingMode
+                      : choice.outcome == TextChoice::Outcome::Wrapped ? LV_LABEL_LONG_MODE_WRAP
                       : choice.outcome == TextChoice::Outcome::Ellipsis ? LV_LABEL_LONG_MODE_DOTS
                                                                         : LV_LABEL_LONG_MODE_CLIP;
     if (lv_label_get_long_mode(label) != mode) lv_label_set_long_mode(label, mode);

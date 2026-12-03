@@ -24,7 +24,7 @@ struct PlotFrame {
         const int horizontal = (width - 1) / HorizontalDivisions;
         const int vertical = (height - 1) / SquareVerticalDivisions;
         const int pitch = horizontal < vertical ? horizontal : vertical;
-        // The end lines use a pixel too. Place the whole number of squares inside the available space.
+        // Include both endpoint pixels of the division span and centre it in the available space.
         if (!pitch) return {0, 0, 0, 0};
         const int w = pitch * HorizontalDivisions + 1, h = pitch * SquareVerticalDivisions + 1;
         return {(width - w) / 2, (height - h) / 2, w, h};

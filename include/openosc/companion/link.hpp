@@ -28,6 +28,7 @@ public:
     void activity() { touched_ = true; }
     void poll(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engine &engine);
     bool deferCapture(uint32_t now);
+    bool captureWaitStarved(uint32_t now) const;
     State state() const { return state_; }
     const Status &status() const { return status_; }
     const Network *network(unsigned index) const { return index < networkCount_ ? networks_ + index : nullptr; }
@@ -107,7 +108,7 @@ private:
     Speed speed_ = Speed::Untried;
     Statistics statistics_;
     bool pulsing_ = false, wakePending_ = false, waitingForCapture_ = false;
-    bool transferActive_ = false;
+    bool busBlocked_ = false, transferActive_ = false;
     bool loadingNetworks_ = false, queuedCommand_ = false, reject_ = false, touched_ = false;
 };
 Link &link();

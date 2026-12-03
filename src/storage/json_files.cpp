@@ -1,5 +1,4 @@
 #include "openosc/storage/json_files.hpp"
-#include "openosc/update/crc32.hpp"
 #include "ff.h"
 #include <cstdio>
 #include <cstring>
@@ -42,24 +41,27 @@ bool JsonFiles::previousPath(const char* path, char* output, size_t size) {
     return length > 0 && size_t(length) < size;
 }
 namespace {
-bool verify(const char* path, const char* text, size_t bytes) {
+bool matches(const char* path, const char* text, size_t bytes) {
     FIL file{};
     if (f_open(&file, path, FA_READ) != FR_OK) return false;
-    bool success = f_size(&file) == bytes;
-    Crc32 crc;
+    bool equal = f_size(&file) == bytes;
     uint8_t buffer[256];
-    for (size_t offset = 0; success && offset < bytes;) {
+    for (size_t offset = 0; equal && offset < bytes;) {
         const size_t chunk = bytes - offset > sizeof buffer ? sizeof buffer : bytes - offset;
         UINT count = 0;
-        success = f_read(&file, buffer, chunk, &count) == FR_OK && count == chunk;
-        if (success) { crc.update(buffer, chunk); offset += chunk; }
+        equal = f_read(&file, buffer, chunk, &count) == FR_OK && count == chunk
+            && std::memcmp(buffer, text + offset, chunk) == 0;
+        offset += chunk;
     }
-    const FRESULT closed = f_close(&file);
-    return success && closed == FR_OK && crc.value() == Crc32::compute(text, bytes);
+    return f_close(&file) == FR_OK && equal;
 }
 }
 bool JsonFiles::write(const char* path, const char* text, size_t bytes) {
     if (!path || !text || std::strlen(path) > 90 || !bytes) return false;
+    FILINFO info{};
+    const FRESULT exists = f_stat(path, &info);
+    if (exists != FR_OK && exists != FR_NO_FILE) return false;
+    if (exists == FR_OK && matches(path, text, bytes)) return true; // No rename or erase for identical data.
     char temporary[PathBytes], previous[PathBytes];
     std::snprintf(temporary, sizeof temporary, "%s.tmp", path);
     if (!previousPath(path, previous, sizeof previous)) return false;
@@ -68,16 +70,15 @@ bool JsonFiles::write(const char* path, const char* text, size_t bytes) {
     UINT written = 0;
     const FRESULT write = f_write(&file, text, bytes, &written);
     const FRESULT synced = f_sync(&file), closed = f_close(&file);
-    if (write != FR_OK || written != bytes || synced != FR_OK || closed != FR_OK || !verify(temporary, text, bytes)) return false;
-    FILINFO info{};
-    const FRESULT exists = f_stat(path, &info);
+    if (write != FR_OK || written != bytes || synced != FR_OK || closed != FR_OK
+        || !matches(temporary, text, bytes)) return false;
     bool moved = false;
     if (exists == FR_OK) {
         const FRESULT removed = f_unlink(previous);
         if (removed != FR_OK && removed != FR_NO_FILE) return false;
         if (f_rename(path, previous) != FR_OK) return false;
         moved = true;
-    } else if (exists != FR_NO_FILE) return false;
+    }
     if (f_rename(temporary, path) == FR_OK) return true;
     if (moved) f_rename(previous, path);
     return false;

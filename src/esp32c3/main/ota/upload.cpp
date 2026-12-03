@@ -3,6 +3,7 @@
 #include "watchdog.hpp"
 #include "esp_image_format.h"
 #include "esp_ota_ops.h"
+#include "esp_timer.h"
 #include <algorithm>
 #include <cstring>
 #include <memory>
@@ -13,14 +14,25 @@ namespace {
 constexpr size_t Descriptor = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
 constexpr size_t ProbeBytes = Descriptor + sizeof(esp_app_desc_t);
 static_assert(ProbeBytes == 288); // The browser sends this prefix before restarting into Recovery.
+constexpr int64_t BodyIdleUs = 16000000;
 
-bool read(httpd_req_t *req, uint8_t *out, size_t bytes, bool feed = true) {
+bool read(httpd_req_t *req, uint8_t *out, size_t bytes, bool uploadBody = true) {
+    int64_t lastByte = esp_timer_get_time();
     while (bytes) {
         const int got = httpd_req_recv(req, reinterpret_cast<char *>(out), bytes);
+        // The socket times out every few seconds, before the upload's idle limit.
+        // Keep writing the same image when the connection has a temporary stall.
+        if (got == HTTPD_SOCK_ERR_TIMEOUT && uploadBody && esp_timer_get_time() - lastByte < BodyIdleUs) {
+            Watchdog::feed();
+            continue;
+        }
         if (got <= 0) return false;
         bytes -= got;
         out += got;
-        if (feed) Watchdog::feed();
+        if (uploadBody) {
+            lastByte = esp_timer_get_time();
+            Watchdog::feed();
+        }
     }
     return true;
 }

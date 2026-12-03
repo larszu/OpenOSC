@@ -13,7 +13,8 @@ namespace openosc {
 // the calibration files (JsonProfile). Invalid files are archived; a read error in the JSON or an
 // icon stops before anything is archived or written. A restored previous theme is written back as
 // theme.json; with neither valid, the defaults are.
-bool ThemeStore::reload() {
+bool ThemeStore::load(bool visualResources, bool repair) {
+    if (!repair) repairBeforeSave_ = true;
     // A busy workspace is unreadable now: the theme in force, the file and its names stay.
     if (!JsonWorkspace::idle()) { error_ = TextId::MsgCannotReadThemeJson; repaired_ = restored_ = false; return false; }
     error_ = TextId::Count; repaired_ = restored_ = false;
@@ -33,24 +34,30 @@ bool ThemeStore::reload() {
         load = JsonProfile::load(storage::Layout::ThemeFile, previous, text.data(), text.capacity(), repaired_,
             [&](const char *json, size_t bytes) {
                 if (!ThemeParser::parse(json, bytes, candidate)) return Verdict::Invalid;
+                if (!visualResources) return Verdict::Valid;
                 const auto assets = resources(candidate);
                 resourceError = assets == ResourceState::StorageError;
                 return assets == ResourceState::Valid ? Verdict::Valid : resourceError ? Verdict::StorageError : Verdict::Invalid;
-            });
+            }, repair);
     }
     switch (load) {
-    case Load::Current: theme_ = candidate; return true;
+    case Load::Current: theme_ = candidate; repairBeforeSave_ = false; return true;
     case Load::Previous:
-        theme_ = candidate; restored_ = true;
-        if (!write(candidate)) error_ = TextId::MsgThemeRestoredCannotWriteThemeJson; // In use even so.
+        theme_ = candidate;
+        if (repair) {
+            restored_ = true;
+            repairBeforeSave_ = !write(candidate);
+            if (repairBeforeSave_) error_ = TextId::MsgThemeRestoredCannotWriteThemeJson; // In use even so.
+        }
         return true;
     case Load::StorageError: error_ = resourceError ? TextId::MsgCannotReadThemeResources : TextId::MsgCannotReadThemeJson; return false;
     case Load::ArchiveError: error_ = TextId::MsgCannotPreserveInvalidTheme; return false;
     case Load::Missing: case Load::Repaired: break;
     }
     slot.make([] { return Theme::defaults(); });
-    if (!write(candidate)) { error_ = TextId::MsgCannotCreateDefaultThemeJson; return false; }
+    if (visualResources && !write(candidate)) { error_ = TextId::MsgCannotCreateDefaultThemeJson; return false; }
     theme_ = candidate;
+    repairBeforeSave_ = !repair;
     return true;
 }
 bool ThemeStore::write(const Theme &theme) {

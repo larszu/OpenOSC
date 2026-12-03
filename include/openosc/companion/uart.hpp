@@ -16,6 +16,7 @@ public:
     void close();
     void wake(bool high);
     bool waking() const { return wakeHigh_; }
+    uint32_t wakeChangedAt() const { return wakeChangedAt_; }
     // A speed of Speeds[] a clock divides into whole timer ticks; Baud after open(). It takes effect
     // with the next send(), the timers stopped.
     bool supports(unsigned baud) const;
@@ -42,7 +43,7 @@ private:
     void applyClock();
     inline static Uart *owner_ = nullptr;
     char *scratch_ = nullptr;
-    uint32_t pll3Hz_ = 0, clkpHz_ = 0, started_ = 0, limit_ = 0;
+    uint32_t pll3Hz_ = 0, clkpHz_ = 0, started_ = 0, limit_ = 0, wakeChangedAt_ = 0;
     UartClock::Source source_ = UartClock::Source::None, applied_ = UartClock::Source::None;
     unsigned baud_ = Baud, txBytes_ = 0, rxSamples_ = 0, halves_ = 0;
     volatile Result result_ = Result::Idle; // The interrupts end a transaction.

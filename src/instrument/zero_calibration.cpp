@@ -3,7 +3,9 @@
 
 namespace openosc {
 bool DataAccess::calibrate(uint32_t now,calibration::ZeroProcedure &procedure) {
+    if (zeroBusy()) return false;
     revokeBackground(); // Revoked first: nothing waits for a background reader.
+    zeroRequested_=&procedure; lastCalibration_=LastCalibration::Zero; ++calibrationRuns_; // A refusal's result is this one's.
     if (!zeroOperation_.begin(now,procedure)) return false;
     counters_.stop();
     return true;

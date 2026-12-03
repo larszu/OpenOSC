@@ -12,8 +12,8 @@ constexpr int HatchMinimum = 3 * HatchStep; // A narrower part keeps the tint an
 constexpr int TextHeight = 14; // Painter::text's box.
 } // namespace
 // Under the grid: each part of the window outside the record gets a faint tint of the grid's
-// colour, sparse diagonals where it is wide and a dashed line on its last column next to the
-// record. Nothing is drawn for a window inside the record.
+// colour and sparse diagonals where it is wide (its dashed edge: recordEdges(), over the grid).
+// Nothing is drawn for a window inside the record.
 // Invariant: draw() calls this right after its opaque clear of the whole frame (the background)
 // and before the grid and traces, under the same clip, also for a dirty area. Every pixel under
 // the tint is therefore the background, so the 30 % blend is computed once and filled opaquely
@@ -23,7 +23,7 @@ void Painter::recordGaps(const RecordGaps &gaps) {
     const int h = lv_area_get_height(&area_);
     const lv_area_t saved = layer_->_clip_area;
     const uint32_t tint = lv_color_to_int(lv_color_mix(lv_color_hex(palette_.grid), lv_color_hex(palette_.background), TintOpacity));
-    const auto region = [&](int x0, int x1, int edge) { // Plot columns [x0, x1); `edge`: the dashed column, or -1.
+    const auto region = [&](int x0, int x1) { // Plot columns [x0, x1).
         const lv_area_t box{area_.x1 + x0, area_.y1, area_.x1 + x1 - 1, area_.y2};
         const lv_area_t clip{std::max(box.x1, saved.x1), std::max(box.y1, saved.y1), std::min(box.x2, saved.x2), std::min(box.y2, saved.y2)};
         if (clip.x1 > clip.x2 || clip.y1 > clip.y2) return; // This part is not in the dirty area.
@@ -45,12 +45,18 @@ void Painter::recordGaps(const RecordGaps &gaps) {
             }
         }
         // Path's destructor submits its final batch while the gap's clip is still active.
-        if (edge >= 0) line(edge, 0, edge, h - 1, palette_.cursor, EdgeOpacity, true);
         layer_->_clip_area = saved;
     };
     const int w = int(gaps.width);
-    if (gaps.before) region(0, int(gaps.before), gaps.whole() ? -1 : int(gaps.before) - 1);
-    if (gaps.after) region(w - int(gaps.after), w, gaps.whole() ? -1 : w - int(gaps.after));
+    if (gaps.before) region(0, int(gaps.before));
+    if (gaps.after) region(w - int(gaps.after), w);
+}
+// Over the grid, so a grid line never hides it: a dashed line on each part's column next to the record.
+void Painter::recordEdges(const RecordGaps &gaps) {
+    if (!gaps.any() || gaps.whole()) return;
+    const int h = lv_area_get_height(&area_), w = int(gaps.width);
+    if (gaps.before) line(int(gaps.before) - 1, 0, int(gaps.before) - 1, h - 1, palette_.cursor, EdgeOpacity, true);
+    if (gaps.after) line(w - int(gaps.after), 0, w - int(gaps.after), h - 1, palette_.cursor, EdgeOpacity, true);
 }
 // Over the traces: what the part is, centred in it, only where the words fit inside it.
 void Painter::recordGapLabels(const RecordGaps &gaps) {

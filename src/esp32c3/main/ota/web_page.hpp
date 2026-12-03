@@ -29,12 +29,15 @@ async function request(path, options, timeout) {
   try { return await fetch(path, {...options, signal:controller.signal}); }
   finally { clearTimeout(timer); }
 }
+async function updateStage() {
+  try {
+    const response = await request('/update/status', {cache:'no-store'}, 2500);
+    return response.ok ? await response.text() : '';
+  } catch (_) { return ''; } // The wireless interface may be restarting.
+}
 async function waitFor(expected) {
   for (let attempt = 0; attempt < 30; ++attempt) {
-    try {
-      const response = await request('/update/status', {cache:'no-store'}, 2500);
-      if (response.ok && (await response.text()) === expected) return true;
-    } catch (_) { /* The wireless interface is restarting. */ }
+    if (await updateStage() === expected) return true;
     await pause(1000);
   }
   return false;
@@ -47,7 +50,8 @@ function upload(path, file) {
     request.setRequestHeader('Content-Type','application/octet-stream');
     request.upload.onprogress = e => { if (e.lengthComputable) progress.value = 100 * e.loaded / e.total; };
     request.onload = () => request.status === 200 ? resolve(request.responseText) : reject(new Error(request.responseText || 'Upload refused.'));
-    request.onerror = request.ontimeout = () => reject(new Error('Connection interrupted. Reopen this page to retry.'));
+    request.onerror = request.ontimeout = () => reject(new DOMException(
+      "Connection interrupted. Reconnect to the module's Wi-Fi network and reopen the update page to retry.", 'NetworkError'));
     request.send(file);
   });
 }
@@ -62,14 +66,28 @@ async function install(event, recoveryImage) {
   try {
     if (!recoveryImage && recoveryForm) {
       statusLine.textContent = 'Starting update mode…';
-      const response = await request('/update', {method:'POST', body:file.slice(0, 288)}, 8000);
-      if (!response.ok) throw new Error(await response.text());
-      if (!await waitFor('recovery')) throw new Error('Update mode did not answer on this network.');
+      // The network can go away before the browser receives the reply to the reboot request.
+      const response = await request('/update', {method:'POST', body:file.slice(0, 288)}, 8000).catch(() => null);
+      if (response && !response.ok) throw new Error(await response.text());
+      if (!await waitFor('recovery')) {
+        if (await updateStage() === 'application') throw new Error('The application is still responding. Start the update again.');
+        throw new Error("Recovery did not answer. Reconnect to the module's Wi-Fi network and reopen the update page.");
+      }
     }
     statusLine.textContent = 'Uploading…';
     statusLine.textContent = await upload(recoveryImage ? '/update/recovery' : '/firmware', file);
-    if (!recoveryImage && await waitFor('application')) location.reload();
+    if (!recoveryImage) {
+      if (await waitFor('application')) location.reload();
+      else statusLine.textContent = "Firmware verified. Reconnect to the module's Wi-Fi network and reopen the admin page to check that the application has started.";
+    }
   } catch (error) {
+    if (!recoveryImage && error.name === 'NetworkError') {
+      statusLine.textContent = 'Connection interrupted. Checking whether the application is responding…';
+      if (await waitFor('application')) {
+        statusLine.textContent = 'The module application is responding. The upload result could not be confirmed.';
+        return;
+      }
+    }
     statusLine.textContent = error.message;
   } finally {
     buttons.forEach(button => button.disabled = false);

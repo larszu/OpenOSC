@@ -1,4 +1,5 @@
 #include "openosc/application/controller.hpp"
+#include "openosc/application/menu_rows.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/platform/input.hpp"
 #include "openosc/ui/editors/scope_actions.hpp"
@@ -24,6 +25,13 @@ int axis(uint32_t keys, uint32_t negative, uint32_t positive) {
     if (held) i18n::format<TextId::PretriggerForRun>(text, sizeof text, value);
     else i18n::format<TextId::PretriggerValue>(text, sizeof text, value);
     view.notify(Tooltip::Done, text, now);
+}
+// With Invert scale keys enabled, Up and Right select smaller divisions (#317).
+uint32_t scaleSteps(uint32_t keys, bool invert) {
+    if (!invert) return keys;
+    const auto swap = [keys](uint32_t a, uint32_t b) { return (keys & a ? b : 0U) | (keys & b ? a : 0U); };
+    return (keys & ~uint32_t(Keypad::Up | Keypad::Down | Keypad::Left | Keypad::Right)) |
+           swap(Keypad::Up, Keypad::Down) | swap(Keypad::Left, Keypad::Right);
 }
 // Left/Right: the next capture's time/div, one 1-2-5 step, in RUN and HOLD alike (issue #7).
 void stepTimebase(ScopeRequest &request, uint32_t keys) {
@@ -111,7 +119,7 @@ void ApplicationController::resetPan(uint32_t now) {
     view_.waveform().configure(options);
     if (!held) queuePlotSave(now);
 }
-bool ApplicationController::centerTrigger(uint32_t now) {
+bool ApplicationController::centerTrigger(uint32_t now, const MenuRequest *remote) {
     auto options = view_.waveform().options();
     if (options.mode != plot::Mode::Time && options.mode != plot::Mode::SpectrumOverlay) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgCenterTriggerNeedsYT), now);
@@ -120,7 +128,9 @@ bool ApplicationController::centerTrigger(uint32_t now) {
     auto request = data_.scopeRequest();
     const bool held = data_.scopeHeld();
     request.trigger.position = 500;
-    if (!request.same(data_.scopeRequest()) && !applyScope(request, now, ScopeApply::StageIfHeld)) {
+    const bool changed = !request.same(data_.scopeRequest());
+    if (remote && changed && !held) remote->releaseCapture();
+    if (changed && !applyScope(request, now, ScopeApply::StageIfHeld)) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgFinishDataTransferFirst), now);
         return false;
     }
@@ -344,10 +354,11 @@ void ApplicationController::scopeKeys(uint32_t keys, uint32_t now, bool fine) {
 // F1: Up/Down the selected channel's V/div, Left/Right the time/div, one standard step each, in RUN
 // and HOLD alike. A held record cannot be re-acquired: they stage the next capture (no relay
 // switches, no new arm; RUN applies them) and the record is shown at them (followNextCapture,
-// issues #7, #93). A held FFT's Left/Right zoom its bins instead.
+// issues #7, #93). Map the V/div and time/div arrows here, including raw keys replayed after Auto Setup.
+// The held FFT uses the original Left/Right keys to zoom its bins.
 void ApplicationController::scaleKeys(uint32_t keys, uint32_t now) {
     const bool held = data_.scopeHeld();
-    uint32_t steps = keys;
+    uint32_t steps = scaleSteps(keys, prefs_.scope.keys.invertScale);
     if (mathSelected_ && (steps & (Keypad::Up | Keypad::Down))) {
         auto &waveform = view_.waveform();
         auto options = waveform.options();

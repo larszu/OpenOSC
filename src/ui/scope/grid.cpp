@@ -8,43 +8,54 @@ void Painter::grid() {
         return;
     const int w = lv_area_get_width(&area_) - 1, h = lv_area_get_height(&area_) - 1;
     if (w < 1 || h < 1) return;
-    constexpr unsigned columns = PlotFrame::HorizontalDivisions, ticks = 5;
-    const unsigned rows = PlotFrame::verticalDivisions(options.usesSquareGrid());
+    constexpr int columns = PlotFrame::HorizontalDivisions, ticks = 5;
+    const bool square = options.usesSquareGrid();
+    const int rows = PlotFrame::verticalDivisions(square), midY = h / 2;
+    // Signed offsets truncate towards the centre, as the voltage axis does.
+    const int rowOrigin = square ? midY : 0;
+    const auto rowY = [rowOrigin, h](int step, int steps) { return rowOrigin + step * h / steps; };
     // Its brightness (GitHub #86) is one opaque colour over the background, as the grid at 100 %.
     Path path(layer_, area_, ColorShade::toward(palette_.grid, palette_.background, options.gridBrightness), 255, 1,
               model_.statistics());
+    const auto horizontal = [&path, w](int y) {
+        path.vertex(0, y);
+        path.vertex(w, y);
+        path.gap();
+    };
     if (mode != Grid::Axes) {
-        for (unsigned i = 0; i <= columns; ++i) {
+        for (int i = 0; i <= columns; ++i) {
             const int x = i * w / columns;
             path.vertex(x, 0);
             path.vertex(x, h);
             path.gap();
         }
-        for (unsigned i = 0; i <= rows; ++i) {
-            const int y = i * h / rows;
-            path.vertex(0, y);
-            path.vertex(w, y);
-            path.gap();
-        }
+        const int first = square ? -rows / 2 : 0;
+        const int last = square ? rows / 2 : rows;
+        // The frame cuts off the outer half divisions of the square grid.
+        if (square && rowY(first, rows) > 0) horizontal(0);
+        for (int i = first; i <= last; ++i)
+            horizontal(rowY(i, rows));
+        if (square && rowY(last, rows) < h) horizontal(h);
     } else {
-        path.vertex(0, h / 2);
-        path.vertex(w, h / 2);
-        path.gap();
+        horizontal(midY);
         path.vertex(w / 2, 0);
         path.vertex(w / 2, h);
         path.gap();
     }
     if (mode == Grid::Full) {
-        for (unsigned i = 1; i < columns * ticks; ++i)
+        for (int i = 1; i < columns * ticks; ++i)
             if (i % ticks) {
                 const int x = i * w / (columns * ticks);
-                path.vertex(x, h / 2 - 2);
-                path.vertex(x, h / 2 + 2);
+                path.vertex(x, midY - 2);
+                path.vertex(x, midY + 2);
                 path.gap();
             }
-        for (unsigned i = 1; i < rows * ticks; ++i)
+        const int steps = rows * ticks;
+        const int first = square ? -steps / 2 : 1;
+        const int last = square ? steps / 2 : steps - 1;
+        for (int i = first; i <= last; ++i)
             if (i % ticks) {
-                const int y = i * h / (rows * ticks);
+                const int y = rowY(i, steps);
                 path.vertex(w / 2 - 2, y);
                 path.vertex(w / 2 + 2, y);
                 path.gap();

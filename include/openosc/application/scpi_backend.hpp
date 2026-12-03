@@ -27,6 +27,7 @@ public:
     bool triggered() const override;
     const scope::FrameView *frame(bool refresh) override;
     void releaseFrame() override;
+    bool leased() const override { return lease_.valid(); }
     void endSession() override;
     bool frameKey(char *output, size_t capacity) const override;
     bool decodeReport(scpi::DecodeReport &) const override;
@@ -84,6 +85,11 @@ public:
     size_t screenRead(uint32_t ticket, uint32_t offset, uint8_t *out, size_t size) override;
     bool factoryCalibration(FactoryCalibration &) const override;
     bool factoryRecordFormat(FactoryRecordReading &) const override;
+    int calibrate(Calibration kind, unsigned channel, unsigned range, double referenceVolts) override;
+    bool calibrationProceed() override;
+    bool calibrationSave() override;
+    void calibrationAbort() override;
+    bool calibrationStatus(CalibrationStatus &) override;
     bool recovery() override;
     int recoveryInstall(const char *name) override;
     bool recoveryInstalls() const override;
@@ -95,14 +101,25 @@ public:
     bool shortWindowCounter() const override;
     bool idleSettings(IdleSettings &) const override;
     int setIdle(const IdleSettings &) override;
+    int16_t settingRead(const char *path, char *out, size_t size) override;                  // remote/settings.cpp.
+    int16_t settingWrite(const char *path, const char *value, bool &capture) override;
+    int16_t settingKeys(const char *path, uint32_t start, char *out, size_t size, uint32_t &count, uint32_t &total) override;
     int fileList(const char *folder, uint32_t start, char *out, size_t size, uint32_t &count, uint32_t &total) override;
     int fileOpen(const char *path, uint32_t &bytes) override;
     size_t fileRead(uint32_t at, uint8_t *out, size_t size) override;
     void fileClose() override;
     int fileDelete(const char *path) override;
     scope::CaptureProgress captureProgress() const override;
+    // Menus (GitHub #333, remote/menu_backend.cpp): ApplicationController::remoteMenu and remoteAction.
+    int16_t menuRead(scpi::Menu menu, const char *name, scpi::MenuRow &row) override;
+    int16_t menuOption(scpi::Menu menu, const char *name, unsigned index, char *text, size_t size, unsigned &total) override;
+    int16_t menuWrite(scpi::Menu menu, const char *name, const int32_t *value, bool &capture) override;
+    int16_t menuAction(scpi::Menu menu, const char *name, bool &capture) override;
     const char *serial() const override { return serial_; }
     const char *version() const override;
+    scpi::SpectrumReading spectrumReading() const override;
+    scpi::BodeReading bodeReading() const override;
+    scpi::InstrumentFeatures instrumentFeatures() const override;
 private:
     bool configure(const ScopeRequest &request, bool level); // configureScope and setTrigger: LevelIntent.
     bool leaveForRecovery(const char *install); // SYST:REC (nullptr) and SYST:REC:INST (the image's name).

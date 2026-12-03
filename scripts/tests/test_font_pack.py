@@ -101,7 +101,42 @@ class Generated(unittest.TestCase):
         header = (self.output / "font_pack.hpp").read_text(encoding="utf-8")
         self.assertIn(f"PackCrc = 0x{zlib.crc32(self.data):08X}U;", header)
         self.assertIn(f"PackBytes = {len(self.data)}U;", header)
-        self.assertEqual(re.findall(r'\{"([\w-]+)", \{', header), ["zh-CN", "ru", "es"]) # English needs no pack.
+        self.assertEqual(re.findall(r'\{"([\w-]+)", \{', header), ["zh-CN", "ru", "es", "uk"]) # English needs no pack.
+
+    def test_release_packs_hold_only_the_selected_glyphs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            for locale in i18n.load():
+                with self.subTest(language=locale.code):
+                    languages = i18n.release_locales(locale.code)
+                    resident = font_pack.resident_characters(languages)
+                    used = resident.union(*(font_pack.used_characters(entry) for entry in languages))
+                    pack = font_pack.generate(output, locales=languages)
+                    self.assertEqual(bool(pack), locale.code != "en")
+                    if pack:
+                        font_pack.check(pack)
+                        self.assertLess(len(pack), len(self.data))
+                    for face_index, face in enumerate(self.faces):
+                        source = (output / f"{face.name}.c").read_text(encoding="utf-8")
+                        kept = resident_array(source, face.name)
+                        external = b""
+                        if pack:
+                            _, _, offset, size = font_pack.FACE.unpack_from(pack, font_pack.HEADER.size + face_index * 12)
+                            external = pack[offset:offset + size]
+                        for gid, (index, box) in enumerate(zip(generated_indices(source), font_pack.BOX.findall(source), strict=True)):
+                            character = face.characters[gid]
+                            if character not in used:
+                                self.assertEqual(box, ("0", "0"), (face.name, character))
+                                self.assertFalse(index & font_pack.EXTERNAL)
+                                continue
+                            bitmap = face.bytes_of(gid)
+                            if bitmap and character not in resident:
+                                self.assertTrue(index & font_pack.EXTERNAL)
+                                start = index & (font_pack.EXTERNAL - 1)
+                                self.assertEqual(external[start:start + len(bitmap)], bitmap)
+                            else:
+                                self.assertFalse(index & font_pack.EXTERNAL)
+                                self.assertEqual(kept[index:index + len(bitmap)], bitmap)
 
     def test_legacy_pack_format(self):
         cjk = self.faces[:3]

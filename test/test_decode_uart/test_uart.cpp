@@ -119,6 +119,28 @@ void test_line_held_at_space_is_a_break() {
     TEST_ASSERT_EQUAL_HEX8(UartBreak, result.event(0).kind);
 }
 
+// RS-232 levels: the line idles low and every bit is the other way round.
+void test_inverted_line() {
+    Line line;
+    line.hold(1, 30);
+    line.character(0x41, 8, -1, 1);
+    line.hold(1, 2);
+    line.character(0xA3, 8, -1, 1);
+    line.hold(1, 40);
+    for (auto &level : line.levels) level ^= 1;
+    UartOptions o = options8N1();
+    o.inverted = true;
+    decode(line, o);
+    TEST_ASSERT_EQUAL_UINT(1, result.count());
+    const auto &e = result.event(0);
+    TEST_ASSERT_EQUAL_HEX8(UartData, e.kind);
+    TEST_ASSERT_EQUAL_UINT8(2, e.count);
+    TEST_ASSERT_EQUAL_HEX8(0x41, result.pool(e.payload)[0]);
+    TEST_ASSERT_EQUAL_HEX8(0xA3, result.pool(e.payload)[1]);
+    TEST_ASSERT_EQUAL_UINT32(30 * PointsPerBit, e.first);
+    TEST_ASSERT_EQUAL_HEX16(0, e.flags & (ErrorFlags | Ambiguous));
+}
+
 void test_invalid_configuration_is_refused() {
     UartDecoder decoder;
     UartOptions o = options8N1();
@@ -136,6 +158,7 @@ int main() {
     RUN_TEST(test_stop_bit_at_space_is_framing_error);
     RUN_TEST(test_wrong_even_parity_is_flagged);
     RUN_TEST(test_line_held_at_space_is_a_break);
+    RUN_TEST(test_inverted_line);
     RUN_TEST(test_invalid_configuration_is_refused);
     return UNITY_END();
 }

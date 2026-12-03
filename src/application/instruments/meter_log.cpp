@@ -42,13 +42,15 @@ void ApplicationController::meterLogKeys(uint32_t keys, uint32_t now) {
     }
     if (outcome == Outcome::Open && navigator_.row() == ui::MeterLogProperties::Sessions) { openSessions(now); return; }
     if (outcome == Outcome::Activate) meterLogAction(now);
-    if (outcome == Outcome::Changed) {
-        const auto &next = logEditor_.settings();
-        if (next.valid() && next != prefs_.meter.log) { prefs_.meter.log = next; changed(now); }
-        if (!prefs_.meter.log.fits()) view_.notify(Tooltip::Usage, tr(TextId::MsgTooManyRowsLongerIntervalOrShorter), now);
-    }
+    if (outcome == Outcome::Changed) applyMeterLog(logEditor_.settings(), now);
     if (outcome == Outcome::Changed || outcome == Outcome::Activate) logEditor_ = meterLogProperties();
     view_.properties(logEditor_, navigator_);
+}
+// What the next session records (Session log's keys, SYST:DMM:CONT LOG...): valid settings saved; a plan
+// too long for one file is said (and refused at start).
+void ApplicationController::applyMeterLog(const dmm::LogSettings &next, uint32_t now) {
+    if (next.valid() && next != prefs_.meter.log) { prefs_.meter.log = next; changed(now); }
+    if (!prefs_.meter.log.fits()) view_.notify(Tooltip::Usage, tr(TextId::MsgTooManyRowsLongerIntervalOrShorter), now);
 }
 void ApplicationController::meterLogAction(uint32_t now) {
     auto &session = data_.meterSession();

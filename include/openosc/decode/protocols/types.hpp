@@ -5,7 +5,7 @@
 // kinds, flags and the payload format byte, the bit clock, the event writer and the two-line coincidence
 // queue. None of it changes the base contract of decoder.hpp / result.hpp.
 namespace openosc::decoding::protocols {
-// DecodeEvent::kind: protocol in the high nibble (1 UART .. 6 DMX512), the type in the low one. The base
+// DecodeEvent::kind: protocol family in the high nibble, event type in the low one. The base
 // kinds (EdgeRise 1, EdgeFall 2) stay below 16.
 enum Kind : uint8_t {
     UartData = 0x10,     // Characters (a group of them, see UartOptions::groupIdleBits).
@@ -23,28 +23,39 @@ enum Kind : uint8_t {
     DmxPacket = 0x60,    // BREAK .. last slot: START code (field), data slots 1..512, BREAK and MAB (DmxDecoder).
     DmxBreak = 0x61,     // A BREAK without a START code after it (another BREAK, the record's end).
     DmxFragment = 0x62,  // Activity before the record's first BREAK (Cut).
+    OneWireTransaction = 0x70, // Reset .. the last slot before the next reset: ROM command (field), bytes.
+    OneWireFragment = 0x71,    // Slots before the record's first reset (Cut).
+    ModbusFrame = 0x80,  // First START .. last stop bit: address (field), the PDU, CRC (field, aux).
+    ModbusFragment = 0x81, // Activity before the record's first 3.5 characters of idle (Cut).
+    Ws2812Pixel = 0x90,  // One LED's 24 bits: its number (field), green, red, blue.
+    Ws2812Fragment = 0x91, // Bits before the record's first reset (Cut).
+    IrNecFrame = 0xA0,   // NEC: leader .. tail burst: address and command (field), the bytes as sent.
+    IrNecRepeat = 0xA1,  // NEC repeat frame: leader, 2.25 ms, a burst.
+    IrFragment = 0xA2,   // Bursts before the record's first leader (Cut) or between frames (Framing).
+    MdioFrame = 0xB0,    // Start .. the 16th data bit: PHY, register, op code (field), the data word.
+    MdioFragment = 0xB1, // Bits before the record's first idle bit (Cut).
 };
-inline unsigned protocolOf(uint8_t kind) { return kind >> 4; } // 1 UART, 2 I2C, 3 SPI, 4 LIN, 5 CAN, 6 DMX512.
+constexpr unsigned protocolOf(uint8_t kind) { return kind >> 4; }
 // DecodeEvent::flags above the base ones (Open 0, Cut 1, Continued 2, Glitch 3). One bit may name a
 // protocol's own case of a common meaning; the status code a table shows is in the comment.
 enum Flag : uint16_t {
-    Ambiguous = 1u << 4,     // "?": edges of two lines in one uncertainty window, an unaligned SPI word or
-                             // a UART start whose idle before it is shorter than a frame.
+    Ambiguous = 1u << 4,     // "?": edges of two lines in one uncertainty window, an unaligned SPI word,
+                             // a UART start whose idle before it is shorter than a frame or a WS2812 high time
+                             // between its two codes.
     FsLow = 1u << 5,         // "Fs LOW": fewer than MinPointsPerBit points a bit.
     Truncated = 1u << 6,     // "EVT>": the storage ran out in or after this event (nothing later kept).
     Framing = 1u << 7,       // "FE" UART/LIN stop bit, "FRM" CAN form, I2C START/STOP inside a byte,
                              // SPI clock not at its CPOL idle level before a frame, LIN short response.
     ParityError = 1u << 8,   // "PE": UART parity, LIN PID parity bits.
-    CheckFailed = 1u << 9,   // "CRC" (CAN), "CHK" (LIN), "LEN" (DMX512: more than 512 data slots).
+    CheckFailed = 1u << 9,   // Protocol checksum, CRC, or DMX512 slot limit.
     NotChecked = 1u << 10,   // The checksum or CRC was not verified (unknown length, incomplete).
-    NoAck = 1u << 11,        // "NAK" I2C, "ACK" CAN (recessive ACK slot), LIN header without response.
+    NoAck = 1u << 11,        // "NAK" I2C, "ACK" CAN (recessive ACK slot), LIN header without response,
+                             // 1-Wire reset without presence or an MDIO read without response.
     StuffError = 1u << 12,   // "STF": six equal CAN bits.
     SyncError = 1u << 13,    // "SYN": LIN SYNC not 0x55 at a consistent bit time; "TIM" DMX512 MAB below 8 us
-                             // or BREAK to BREAK below 1196 us (ANSI E1.11 table 7).
-    LengthUnknown = 1u << 14, // "LEN?": LIN ID without a length: raw bytes to the next break.
-    Note = 1u << 15,         // I2C: clock stretched; CAN error/overload: one view of the bus (observation);
-                             // CAN frame: DLC above 8 (8 bytes carried, DLC in the format byte); DMX512:
-                             // the BREAK began before the record (its length a lower bound).
+                             // or BREAK to BREAK below 1196 us (ANSI E1.11 table 7), or a protocol timing violation.
+    LengthUnknown = 1u << 14, // Unknown LIN response length.
+    Note = 1u << 15,         // Protocol-specific observation or special frame type.
 };
 constexpr uint16_t ErrorFlags = Framing | ParityError | CheckFailed | NoAck | StuffError | SyncError;
 // DecodeEvent::format: bits 0-2 the element width (DecodeEvent::Format: None, Bytes, Words16), bits 3-7
@@ -56,7 +67,7 @@ inline unsigned formatMeta(uint8_t format) { return format >> 3; }
 inline unsigned elementBytes(uint8_t format) {
     return formatWidth(format) == DecodeEvent::Words16 ? 2u : formatWidth(format) == DecodeEvent::Bytes ? 1u : 0u;
 }
-// The segment group of a CONT chain (plan §5.5) sits in aux bits 24-31 of I2C, SPI, UART, LIN and DMX512 events.
+// The segment group of a CONT chain sits in aux bits 24-31 of grouped events.
 constexpr unsigned GroupShift = 24;
 inline uint8_t groupOf(const DecodeEvent &e) { return uint8_t(e.aux >> GroupShift); }
 

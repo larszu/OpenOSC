@@ -57,8 +57,10 @@ bool legacyTriggerPosition(JsonObjectConst object) {
 bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
     auto o = output;
     o.spectrum.fullRate = false; // An older plot without fft.full_rate uses whole-record decimation.
+    o.spectrum.averages = 1;     // GitHub #335: written only when on; a plot without it has FFT averages Off.
     o.squareGrid = false;        // GitHub #223: written only when on; a plot without it has the 10 x 8 grid.
     o.counter.decimals = plot::CounterOptions::AutoDecimals; // GitHub #229: written only when not Auto.
+    for (auto &c : o.channels) c.densityDuration = 0; // Older plots use Auto.
     static constexpr const char *modes[] = {"yt", "xy","fft","yt_fft"}, *styles[] = {"vectors", "points", "envelope"};
     static constexpr const char *grids[] = {"full", "major", "axes", "none"},
                                 *math[] = {"off", "add", "subtract"};
@@ -91,7 +93,7 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
         bool removeDc=o.spectrum.removeDc, fullRate=false;
         if (!integer(input,"channel",o.spectrum.channel) || !choice(input,"window",o.spectrum.window,windows) ||
             !choice(input,"scale",o.spectrum.scale,scales) || !flag(input,"remove_dc",removeDc) ||
-            !flag(input,"full_rate",fullRate)) return false;
+            !flag(input,"full_rate",fullRate) || !integer(input,"averages",o.spectrum.averages)) return false;
         o.spectrum.removeDc=removeDc;
         o.spectrum.fullRate=fullRate;
     }
@@ -119,6 +121,9 @@ bool PlotJson::parse(JsonObjectConst object, plot::Options &output) {
             // GitHub #85: absent in older themes (Off, the channel's colour).
             static constexpr const char *grades[] = {"off", "colors", "mono"};
             if (!choice(input, "grade", c.grade, grades)) return false;
+            uint16_t densityMs = 0;
+            if (!integer(input, "density_duration_ms", densityMs)) return false;
+            c.densityDuration = uint8_t(plot::DensityDuration::choice(densityMs));
             if (input.containsKey("grade_color")) {
                 if (!input["grade_color"].is<const char *>()) return false;
                 const uint8_t swatch = ColorCatalog::byKey(input["grade_color"].as<const char *>());

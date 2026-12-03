@@ -115,6 +115,14 @@ void walk(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPa
 void setUp() {}
 void tearDown() { i18n::select(i18n::English); }
 
+void test_short_settings_path_uses_ascii_ellipsis() {
+    ui::SettingsMenu settings;
+    settings.open(ui::SettingsPage::ScopeKeys, ui::SettingsAction::AutoKey);
+    char path[96];
+    TEST_ASSERT_EQUAL_UINT(1, settings.path(path, sizeof path, 1));
+    TEST_ASSERT_EQUAL_INT(0, std::strncmp(path, "... / ", 6));
+}
+
 void test_every_settings_page_in_every_language() {
     ui::MenuPalette palette;
     palette.surface = 0x0f172a; palette.frame = 0x334155; palette.text = 0xe2e8f0; palette.secondary = 0x94a3b8;
@@ -204,6 +212,70 @@ void test_scope_keep_zoom_setting_round_trip() {
     }
 }
 
+// Issue #317: Settings > Display > Scope shortcuts > Invert scale keys, after Keep zoom and before Back.
+// Off by default and absent from the file while off (older builds never see the key); a malformed or
+// missing value keeps Off and every other key of the file.
+void test_scope_invert_scale_keys_setting_round_trip() {
+    using Page = ui::SettingsPage;
+    using Action = ui::SettingsAction;
+    ui::SettingsMenu settings;
+    settings.open(Page::ScopeKeys, Action::InvertScaleKeys);
+    const auto row = settings.selected();
+    TEST_ASSERT_EQUAL(int(Action::InvertScaleKeys), int(settings.entry(row).action));
+    TEST_ASSERT_TRUE(row > 0);
+    TEST_ASSERT_EQUAL(int(Action::KeepScopeZoom), int(settings.entry(row - 1).action));
+    TEST_ASSERT_EQUAL(int(Action::Back), int(settings.entry(row + 1).action));
+
+    Preferences initial, decoded;
+    TEST_ASSERT_FALSE(initial.scope.keys.invertScale);
+    initial.scope.keys.automatic = ScopeKeys::Auto::Classic;
+    initial.scope.keys.keepZoom = true;
+    ui::SettingsProperties rows(settings, initial, initial.scope.runMode);
+    TEST_ASSERT_EQUAL(int(ui::PropertyKind::Toggle), int(rows.kind(row)));
+    TEST_ASSERT_EQUAL_UINT(2, rows.options(row));
+    TEST_ASSERT_EQUAL_UINT(0, rows.option(row));
+    static char json[PreferencesJson::MaxBytes + 1];
+    for (unsigned option : {1u, 0u}) {
+        TEST_ASSERT_TRUE(rows.choose(row, option));
+        TEST_ASSERT_EQUAL(option != 0, rows.preferences().scope.keys.invertScale);
+        TEST_ASSERT_EQUAL_UINT(option, rows.option(row));
+        const size_t bytes = PreferencesJson::encode(rows.preferences(), json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL(option != 0, std::strstr(json, "\"invert_scale\"") != nullptr);
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL(option != 0, decoded.scope.keys.invertScale);
+        TEST_ASSERT_TRUE(decoded.scope.keys.keepZoom); // The neighbouring keys stay as they were.
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Classic), int(decoded.scope.keys.automatic));
+        TEST_ASSERT_TRUE(decoded.scope.keys == rows.preferences().scope.keys);
+    }
+    // ScopeKeys::operator== sees the new field (the settings flow compares before saving).
+    ScopeKeys a, b;
+    b.invertScale = true;
+    TEST_ASSERT_FALSE(a == b);
+
+    // A file from before #317 (no key) and malformed values: Off, and the rest of the file loads.
+    const char *values[] = {nullptr, "\"yes\"", "1", "null", "{}", "[true]"};
+    for (const char *value : values) {
+        const int bytes = value
+            ? std::snprintf(json, sizeof json,
+                  "{\"schema\":1,\"display\":{\"brightness\":41},\"scope\":{\"keys\":{\"auto\":\"classic\","
+                  "\"f2_hold\":\"reset_zoom_pan\",\"keep_zoom\":true,\"invert_scale\":%s}}}", value)
+            : std::snprintf(json, sizeof json,
+                  "{\"schema\":1,\"display\":{\"brightness\":41},\"scope\":{\"keys\":{\"auto\":\"classic\","
+                  "\"f2_hold\":\"reset_zoom_pan\",\"keep_zoom\":true}}}");
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, size_t(bytes), decoded));
+        TEST_ASSERT_FALSE(decoded.scope.keys.invertScale);
+        TEST_ASSERT_TRUE(decoded.scope.keys.keepZoom);
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Auto::Classic), int(decoded.scope.keys.automatic));
+        TEST_ASSERT_EQUAL(int(ScopeKeys::Reset::ZoomPan), int(decoded.scope.keys.reset));
+        TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+    }
+    const char on[] = R"({"schema":1,"scope":{"keys":{"invert_scale":true}}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(on, sizeof on - 1, decoded));
+    TEST_ASSERT_TRUE(decoded.scope.keys.invertScale);
+    TEST_ASSERT_FALSE(decoded.scope.keys.keepZoom);
+}
+
 void test_thermocouple_settings_keep_the_selected_curve() {
     using dmm::ThermocoupleType;
     Preferences settings, decoded;
@@ -251,9 +323,11 @@ int main() {
     lv_obj_set_style_border_color(menu, lv_color_hex(0x334155), 0);
     lv_obj_set_scrollable(menu, false);
     UNITY_BEGIN();
+    RUN_TEST(test_short_settings_path_uses_ascii_ellipsis);
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
+    RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);
     RUN_TEST(test_thermocouple_settings_keep_the_selected_curve);
     return UNITY_END();
 }

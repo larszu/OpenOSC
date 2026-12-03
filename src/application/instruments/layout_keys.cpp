@@ -10,7 +10,30 @@ void ApplicationController::applyLooks() {
     view_.meterArrangement(prefs_.meter.digitalArrangement, prefs_.meter.analogArrangement);
     view_.scopeAppearance(prefs_.scope.appearance);
 }
-void ApplicationController::buildView() { view_.build(themes_.theme()); applyLooks(); counterStale_ = true; }
+const Theme &ApplicationController::activeTheme() const {
+    return prefs_.useBuiltinTheme() ? Theme::builtin() : themes_.theme();
+}
+void ApplicationController::buildView(const plot::Options *plot) {
+    view_.build(activeTheme());
+    const auto &savedPlot = prefs_.theme == Preferences::ThemeMode::BuiltinDefaults ? Theme::builtin().plot : themes_.theme().plot;
+    view_.waveform().configure(plot ? *plot : savedPlot);
+    applyLooks();
+    dataRefresh_ = counterStale_ = true;
+}
+// A rebuild while the view is up (a theme, a language, missing fonts). Open Settings is redrawn by its
+// caller (showSettings). From the measurement screen, activate it again after the rebuild restores
+// its shell (GitHub #333, #336).
+void ApplicationController::rebuildView() {
+    const auto plot = view_.waveform().options();
+    buildView(&plot);
+    if (!state_.settingsOpen && panel_ == Panel::None) view_.measurement(state_);
+}
+void ApplicationController::useBuiltinTheme(uint32_t now) {
+    if (prefs_.useBuiltinTheme()) return;
+    prefs_.theme = Preferences::ThemeMode::Builtin;
+    changed(now);
+    rebuildView();
+}
 // One LAYOUT list's keys: a committed position is saved and restyles the screen (applyLooks); the
 // other rows already show the shifted order. True on Back (the caller opens the parent panel).
 template<class Block> bool ApplicationController::layoutKeys(uint32_t keys, ui::ArrangementProperties<Block> &editor,
@@ -19,7 +42,7 @@ template<class Block> bool ApplicationController::layoutKeys(uint32_t keys, ui::
     using Outcome = ui::PropertyNavigator::Outcome;
     const auto outcome = navigator_.keys(keys, editor);
     if (outcome == Outcome::Back) return true;
-    if (outcome == Outcome::Changed && editor.order() != field) { field = editor.order(); changed(now); applyLooks(); }
+    if (outcome == Outcome::Changed) keepLayout(editor.order(), field, now);
     view_.properties(editor, navigator_);
     return false;
 }
@@ -76,10 +99,13 @@ void ApplicationController::scopeColorsKeys(uint32_t keys, uint32_t now) {
         colorsEditor_.reset(action);
         navigator_.reset(colorsEditor_.index(action));
     }
-    if ((outcome == Outcome::Changed || outcome == Outcome::Activate) && colorsEditor_.appearance() != prefs_.scope.appearance) {
-        prefs_.scope.appearance = colorsEditor_.appearance();
-        changed(now); applyLooks();
-    }
+    if (outcome == Outcome::Changed || outcome == Outcome::Activate) applyScopeColors(colorsEditor_.appearance(), now);
     view_.properties(colorsEditor_, navigator_);
+}
+// The Scope colours (COLORS' keys, ANAL:COL): a different appearance saved and repainted (view only).
+void ApplicationController::applyScopeColors(const ScopeAppearance &appearance, uint32_t now) {
+    if (appearance == prefs_.scope.appearance) return;
+    prefs_.scope.appearance = appearance;
+    changed(now); applyLooks();
 }
 } // namespace openosc

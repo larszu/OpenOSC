@@ -175,9 +175,9 @@ void WaveformWidget::service(uint32_t now) {
         pulsing_ = elapsed < PulseMs;
         triggerMark({triggerMark_.limit, pulsing_ && (elapsed / PulseBeatMs) % 2 == 0});
     }
-    // The fade pass: only a finite persistence fades (an infinite one changes only with a frame).
-    if (!object_ || held_ || !model_.options().persistenceMs ||
-        model_.options().persistenceMs == plot::InfinitePersistence || !model_.hasFrame())
+    const auto &options = model_.options();
+    const bool finiteTrail = options.persistenceMs && options.persistenceMs != plot::InfinitePersistence;
+    if (!object_ || held_ || (!finiteTrail && !options.hasDensityDuration()) || !model_.hasFrame())
         return;
     if (uint32_t(now - fadeAt_) < 50)
         return;

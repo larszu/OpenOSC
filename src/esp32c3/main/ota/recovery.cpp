@@ -26,6 +26,7 @@ constexpr char Page[] = R"html(
 </form>
 <section aria-labelledby="firmware-heading">
 <h2 id="firmware-heading">ESP32-C3 Update</h2>
+<p class="hint">After an interrupted update, reconnect to the same Wi-Fi network and upload the module application again from this page.</p>
 )html";
 esp_err_t recoveryPage(httpd_req_t *req) {
     if (web::begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, Page) != ESP_OK ||

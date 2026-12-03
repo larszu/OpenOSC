@@ -198,6 +198,7 @@
         "settings_f2_hold": "F2 mantenida",
         "settings_f4_hold": "F4 mantenida",
         "settings_keep_scope_zoom": "Conservar zoom",
+        "settings_invert_scale_keys": "Invertir teclas de escala",
         "settings_usage_tips": "Consejos de uso",
         "settings_action_unavailable": {
             "full": "Acción no disponible",
@@ -1093,6 +1094,10 @@
             "short": "Brillo traza"
         },
         "density": "Densidad",
+        "density_duration": {
+            "full": "Duración de densidad",
+            "short": "Duración"
+        },
         "density_color": {
             "full": "Color de densidad",
             "short": "Color densidad"
@@ -2055,6 +2060,7 @@
             "full": "FFT a velocidad completa",
             "short": "FFT vel. completa"
         },
+        "controls_fft_averages": "Promedios FFT",
         "controls_counter_source": "Contador",
         "controls_counter_average": {
             "full": "Lecturas promediadas",

@@ -164,6 +164,8 @@ private:
     }
     static const lv_font_t *font(unsigned size) { return ui::Elements::font(size); }
     void menuFrame(ui::TextRef title, bool instrument = false, bool retained = false, bool showUptime = false);
+    void restoreMenuOrder();
+    void raiseStatusIndicator(lv_obj_t *indicator);
     static constexpr int MenuTop = ui::ScreenLayout::MenuTop, MenuHeight = ui::ScreenLayout::MenuHeight; // Above the cards.
     void choice(const ui::PropertyList &list, const ui::PropertyNavigator &navigator, int top); // The open list, if any.
     // The menu's palette for the keys' cards: High contrast with a menu on show, else none (the
@@ -194,6 +196,7 @@ private:
     ui::MeterScreen meter_;
     ui::GeneratorScreen generator_;
     lv_obj_t *menu_ = nullptr, *toast_ = nullptr, *generatorIndicator_ = nullptr, *usbIndicator_ = nullptr, *fps_ = nullptr, *trigger_ = nullptr, *edge_ = nullptr, *channelTag_ = nullptr;
+    int32_t previewMenuIndex_ = -1; // The menu's previous position while a 1:1 preview is in front.
     static constexpr unsigned NoTriggerChannel = 2;
     unsigned channelTagChannel_ = NoTriggerChannel;
     uint32_t channelTagColor_ = 0, channelTagInk_ = 0;

@@ -238,6 +238,8 @@ DataStatus DataAccess::beginInterleaveOffset(uint32_t now) {
         return DataStatus::InvalidArgument;
     interleaveMeasure_.begin(now, TimerClock::apb1(), sequence_ + 1);
     interleaveGeneration_ = scopeCalibration_.generation();
+    lastCalibration_ = LastCalibration::Interleave;
+    ++calibrationRuns_;
     if (configureScopeCore(request_, true)) return DataStatus::Ok;
     interleaveMeasure_.end(calibration::InterleaveOffsetMeasurement::Result::Interrupted);
     configureScopeCore(request_, true);
@@ -447,6 +449,20 @@ bool DataAccess::describeNext(scope::FrameMetadata &metadata) {
 }
 bool DataAccess::stopCapture(bool stopClock) {
     if (!capture_.stop(stopClock)) return false;
+    releaseCaptureRegion();
+    return true;
+}
+bool DataAccess::companionWindow(bool stopping, bool starved) {
+    if (capture_.state() != scope::FrameMailbox::State::Capturing) return true;
+    if (stopping) return stopCapture(false);
+    if (holdPending_ || internalCapture()) return false;
+    const auto &metadata = capture_.metadata();
+    if (!fastTransfers(metadata.samplesPerSecond.value(), scope::pointsPerWord(metadata.layout))) return true;
+    // A starved module gets a turn from a capture whose gate is armed, waiting for an edge: Normal and
+    // Single indefinitely, Auto until its timeout (GitHub #301, #321). The capture re-arms afterwards.
+    // Auto keeps its wait. A pre-trigger fill, a triggered record and a force in flight complete first.
+    const bool waits = triggerWaiting_ || request_.trigger.mode == scope::TriggerMode::Auto;
+    if (!starved || !waits || forcePending_ || forcedSequence_ || !capture_.pauseTriggerWait()) return false;
     releaseCaptureRegion();
     return true;
 }

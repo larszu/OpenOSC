@@ -18,9 +18,16 @@ exporting::CsvContext CsvExport::context(const ResultSet &set, const Settings &s
     switch (set.protocol()) {
     case Protocol::Uart: case Protocol::Rs232: line("RX", set.channel, set.channel); break;
     case Protocol::Lin: line("LIN", set.channel, set.channel); break;
+    case Protocol::OneWire: line("DQ", set.channel, set.channel); break;
+    case Protocol::Ws2812: line("DIN", set.channel, set.channel); break;
+    case Protocol::Ir: line("IR", set.channel, set.channel); break;
     case Protocol::I2c:
         line("SDA", s.i2c.sdaChannel, s.i2c.sdaChannel);
         line("SCL", s.i2c.sdaChannel ^ 1u, s.i2c.sdaChannel ^ 1u);
+        break;
+    case Protocol::Mdio:
+        line("MDC", set.channel, set.channel);
+        line("MDIO", set.channel ^ 1u, set.channel ^ 1u);
         break;
     case Protocol::Spi:
         line("SCLK", s.spi.clockChannel, s.spi.clockChannel);
@@ -30,7 +37,7 @@ exporting::CsvContext CsvExport::context(const ResultSet &set, const Settings &s
         if (set.difference) { line("CANH", 0, 0); line("CANL", 1, 0); } // One difference: its threshold and hysteresis.
         else line("RXD", set.channel, set.channel);
         break;
-    case Protocol::Rs485: case Protocol::Dmx512: // Data+ CH1 - Data- CH2 (one difference), or a receiver's RO.
+    case Protocol::Rs485: case Protocol::Dmx512: case Protocol::Modbus: // Data+ CH1 - Data- CH2 (one difference), or a receiver's RO.
         if (set.difference) { line("DATA+", 0, 0); line("DATA-", 1, 0); }
         else line("RO", set.channel, set.channel);
         break;

@@ -52,6 +52,7 @@ private:
     // labels keep the channel's own colour (Palette::channels).
     uint32_t traceColor(unsigned channel) const;
     void recordGaps(const RecordGaps &gaps);      // The window's parts outside the record (record_edges.cpp).
+    void recordEdges(const RecordGaps &gaps);     // Their dashed edges, over the grid.
     void recordGapLabels(const RecordGaps &gaps);
     void traces();
     void glow(unsigned channel);

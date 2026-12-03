@@ -78,12 +78,12 @@ private:
     Mode mode_ = Mode::Off;
     bool up_ = false, sntp_ = false, tcp_ = false, scanning_ = false, dnsOffered_ = false, debug_ = false;
     bool scpiLowLatency_ = false;
-    std::atomic<bool> scanDone_{false}, apClients_{false};
+    std::atomic<bool> scanDone_{false}, apClients_{false}, stationDisconnected_{false};
     std::atomic<bool> developmentAllowed_{false}, developmentEnabled_{false};
     std::atomic<uint8_t> wifiPower_{DefaultWifiPower};
     uint8_t idle_ = DefaultIdleMinutes;
     unsigned count_ = 0;
-    uint32_t joiningUntil_ = 0, passkey_ = 0;
+    uint32_t joiningUntil_ = 0, stationAttemptAt_ = 0, stationRetryMs_ = 0, passkey_ = 0;
     char name_[ApNameBytes + 1]{}, ssid_[SsidBytes + 1]{}, password_[PasswordBytes + 1]{};
     char apPassword_[PasswordBytes + 1]{};
     wifi_ap_record_t networks_[Networks]{};

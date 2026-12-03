@@ -20,6 +20,13 @@ bool shiftDigital(int16_t &position, int amount) {
     position = next;
     return changed;
 }
+// The remaining shift toward the neutral view (500) in the requested direction.
+bool shiftTowardNeutral(int16_t &position, int amount) {
+    constexpr int Neutral = 500;
+    if (!amount || (amount > 0 ? position >= Neutral : position <= Neutral)) return false;
+    position = int16_t(amount > 0 ? std::min(Neutral, position + amount) : std::max(Neutral, position + amount));
+    return true;
+}
 } // namespace
 int32_t TraceMove::panStep(const Model *model, bool fine) {
     if (!model) return PanStep;
@@ -85,7 +92,13 @@ TraceMove::Change TraceMove::apply(ScopeRequest &request, Options &options, unsi
     change.view = pan(options, horizontal, model, false); // Arrows: one division a step (S09).
     if (channel == MathView::TraceIndex) change.view = shiftDigital(options.mathView.positionPermille, vertical * digital) || change.view;
     else if (held) change.view = shiftDigital(options.channels[channel].positionPermille, vertical * digital) || change.view;
-    else change.request = shiftAnalog(request, channel, vertical * analog);
+    else {
+        change.request = shiftAnalog(request, channel, vertical * analog);
+        // At the analog limit, use any remaining view offset toward neutral (GitHub #320, #322).
+        const bool time = options.mode == Mode::Time || options.mode == Mode::SpectrumOverlay;
+        if (!change.request && time)
+            change.view = shiftTowardNeutral(options.channels[channel].positionPermille, vertical * digital) || change.view;
+    }
     return change;
 }
 void XyMode::enter(ScopeRequest &request, Options &options) {

@@ -1,5 +1,6 @@
 #include "openosc/usb/usb_device.hpp"
 #include "openosc/platform/board.hpp"
+#include "usbd_msc_scsi.h"
 #include <cstring>
 
 namespace {
@@ -23,7 +24,11 @@ int8_t capacity(uint8_t lun, uint32_t* count, uint16_t* size) {
     *size = storage->sectorSize();
     return 0;
 }
-int8_t isReady(uint8_t lun) { return ready(lun) ? 0 : -1; }
+int8_t isReady(uint8_t lun) {
+    if (!ready(lun)) return -1;
+    const auto* state = static_cast<const USBD_MSC_BOT_HandleTypeDef*>(openosc::usbDevice.pClassDataCmsit[0]);
+    return state && state->scsi_medium_state != SCSI_MEDIUM_EJECTED ? 0 : -1;
+}
 int8_t isProtected(uint8_t lun) { return ready(lun) ? 0 : -1; }
 int8_t read(uint8_t lun, uint8_t* data, uint32_t address, uint16_t count) {
     openosc::usbHostClaimed = true;

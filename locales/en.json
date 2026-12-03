@@ -164,6 +164,7 @@
         "settings_f2_hold": "F2 hold",
         "settings_f4_hold": "F4 hold",
         "settings_keep_scope_zoom": "Keep zoom",
+        "settings_invert_scale_keys": "Invert scale keys",
         "settings_usage_tips": "Usage tips",
         "settings_action_unavailable": "Action unavailable",
         "settings_progress": "Progress",
@@ -835,6 +836,7 @@
         "density": "Density",
         "density_color": "Density color",
         "density_colors": "Colors",
+        "density_duration": "Density duration",
         "density_mono": "Mono",
         "channel_on_points": "On, {points} pts",
         "channel_off_other_points": {
@@ -1578,6 +1580,7 @@
         "controls_fft_scale": "FFT scale",
         "controls_fft_remove_dc": "FFT remove DC",
         "controls_fft_full_rate": "FFT full rate",
+        "controls_fft_averages": "FFT averages",
         "controls_counter_source": "Counter",
         "controls_counter_average": "Readings averaged",
         "controls_counter_decimals": "Decimals",
@@ -1962,7 +1965,7 @@
         "generator_fault_limit": "Generator off: frequency above this clock's DAC limit",
         "msg_language_fonts_missing": {
             "full": "Language fonts not found; install the firmware .OSC in Recovery",
-            "note": "The font pack (/openosc/FONTS) of this firmware is missing or damaged: Chinese, Russian and Spanish stay unavailable until Recovery installs the firmware .OSC again"
+            "note": "The font pack (/openosc/FONTS) of this firmware is missing or damaged. Localized fonts stay unavailable until Recovery installs the firmware .OSC again."
         }
     }
 }

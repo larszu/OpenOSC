@@ -1,4 +1,5 @@
 #include "openosc/scpi/engine.hpp"
+#include "openosc/acquisition/record_depths.hpp"
 #include "openosc/storage/layout.hpp"
 #include <cstdio>
 #include <cstring>
@@ -48,6 +49,19 @@ uint8_t *Engine::claimStage(const void *owner) {
 void Engine::releaseStage(const void *owner) { for (auto &o : stageOwners) if (o == owner) o = nullptr; }
 bool Engine::systemCommand(const Command &c) {
     const auto match = [&](const char *pattern) { return Header::matches(c.header, pattern); };
+    if (match("SYSTem:CAPabilities")) {
+        if (!c.query) { error(-109); return true; }
+        const auto instrument = backend_.instrumentFeatures();
+        const auto &b = instrument.board;
+        reply("MODEL=%s,FW=%s,CHAN=2,REC=%lu,GEN=%s,DMM=%u,INTL=%s,PAR=1,UPL=1,INST=1,"
+              "DATA=WAVE;ENV;VIEW;MEAS;SPEC;BODE;DEC;CONT;MENU;LOOKS;BODECTL,CAL=ZERO;GAIN%s",
+              instrument.model, backend_.version(), static_cast<unsigned long>(scope::RecordDepth::Maximum),
+              b.generator == board::GeneratorDriver::Dac ? "DAC" : "SERIAL",
+              b.dmmCounts == board::DmmCounts::Counts25000 ? 25000U : 66000U,
+              b.selectableInterleave ? "SEL" : b.adcInterleave ? "AUTO" : "NONE",
+              b.selectableInterleave ? ";INT" : "");
+        return true;
+    }
     const bool power = match("SYSTem:POWer:TIMeout"), timeout = match("SYSTem:DISPlay:TIMeout"), dim = match("SYSTem:DISPlay:DIM");
     if (power || timeout || dim) { // Minutes (0, 15, 30, 60), seconds (0, 30, 60, 120), percent (0, 5..25 by 5); 0: off.
         IdleSettings s;

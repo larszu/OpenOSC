@@ -40,6 +40,7 @@ public:
     CaptureProgress progress() const;
     bool acquire(FrameLease &lease) { return mailbox_.acquire(lease); }
     bool stop(bool stopClock=true);
+    bool pauseTriggerWait();
     // TFOR on the running triggered capture (TriggerGate::force): true when its record is on the way,
     // forced (FrameMetadata::forced) or already triggered; false with no gated capture to force.
     bool force();

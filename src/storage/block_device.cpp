@@ -79,6 +79,8 @@ bool BlockDevice::readBytes(uint32_t address, uint32_t bytes, uint8_t* data, Med
     const uint64_t capacity = uint64_t(sectorCount()) * sectorSize_;
     if (requester != owner_ || (!data && bytes) || address > capacity || bytes > capacity - address) return false;
     if (!bytes) return true;
+    // A host read must not return data from an erase/program that has yet to finish successfully.
+    if (requester == MediaOwner::Host && dirty_) return false;
     if (cacheValid_ && dirty_ && address >= cached_) {
         const uint32_t offset = address - cached_;
         if (offset < sizeof scratch_ && bytes <= sizeof scratch_ - offset) {
@@ -102,13 +104,6 @@ bool BlockDevice::write(uint32_t lba, uint32_t count, const uint8_t* data, Media
         const uint32_t offset = address & 4095U;
         uint32_t chunk = 4096 - offset;
         if (chunk > remaining) chunk = remaining;
-        if (owner_ != MediaOwner::Local) { // The host (in its interrupt): write-through, off the cache state.
-            if (chunk < sizeof scratch_ && !nor_.read(physical, scratch_, sizeof scratch_)) return false;
-            std::memcpy(scratch_ + offset, data, chunk);
-            if (!writeBlock(physical)) return false;
-            address += chunk; data += chunk; remaining -= chunk;
-            continue;
-        }
         if (!cacheValid_ || cached_ != physical) { // Another block: the cached one goes first (writes stay in order).
             if (!flush()) return false;
             cacheValid_ = false;
@@ -119,6 +114,8 @@ bool BlockDevice::write(uint32_t lba, uint32_t count, const uint8_t* data, Media
         const uint32_t now = Board::milliseconds();
         if (!dirty_) dirtyAt_ = now;
         dirty_ = true; writtenAt_ = now;
+        // Host writes are write-through. On error the entire pending block remains in RAM for retry.
+        if (requester == MediaOwner::Host && !flush()) return false;
         address += chunk;
         data += chunk;
         remaining -= chunk;

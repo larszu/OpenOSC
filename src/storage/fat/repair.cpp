@@ -20,16 +20,15 @@ bool Checker::restoreMirror(uint32_t expectedFingerprint) {
     if (!report_.mirrorRestorable) return fail("FAT COPIES AMBIGUOUS. REPAIR ON PC.");
     const auto& g = volume_.geometry();
     const unsigned active = g.activeFat, other = active ? 0 : 1;
+    uint8_t intact[4096];
     for (uint32_t sector = 0; sector < g.fatSectors; ++sector) {
         if (!(mismatch_[sector / 8] & (1U << (sector & 7)))) continue;
         const bool activeErased = erasedActive_[sector / 8] & (1U << (sector & 7));
         const uint32_t target = g.fatStart(activeErased ? active : other) + sector;
         const uint32_t source = g.fatStart(activeErased ? other : active) + sector;
-        // Still the erased sector the check saw, and its intact partner: then the verified copy.
-        if (!volume_.read(target, buffer_)) return false;
-        for (unsigned i = 0; i < g.sectorBytes; ++i)
-            if (buffer_[i] != 0xff) return fail("DISK CHANGED. CHECK AGAIN.");
-        if (!volume_.read(source, buffer_) || !volume_.write(target, buffer_)) return false;
+        if (!volume_.read(target, buffer_) || !volume_.read(source, intact)) return false;
+        if (!erasedTail(buffer_, intact, g.sectorBytes)) return fail("DISK CHANGED. CHECK AGAIN.");
+        if (!volume_.write(target, intact)) return false;
         observer_.progress("RESTORING FAT COPY", sector + 1, g.fatSectors);
     }
     if (!volume_.finish() || !check()) return false;
@@ -38,7 +37,7 @@ bool Checker::restoreMirror(uint32_t expectedFingerprint) {
 bool Checker::reconcileMetadata() {
     if (!check()) return true;
     const auto& r = report_;
-    if (r.blocked() || r.erasedEntries || r.directorySizes || r.lostClusters || r.info) return true;
+    if (r.needsExplicitRepair()) return true;
     return !(r.dirty || r.label) || repair(r.fingerprint);
 }
 bool Checker::repairAllocation() {

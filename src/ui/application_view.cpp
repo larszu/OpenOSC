@@ -16,8 +16,10 @@ constexpr int ToastX = 8, ToastWidth = 304, ToastHeight = 40, ToastPadding = 4, 
 constexpr int ToastTallest = ToastBottom - ui::StatusBarLayout::Height;
 }
 void ApplicationView::build(const Theme &theme) {
+    const auto shell = host_.shell(); // A rebuild: the screen in front, restored below.
     host_.clear(); battery_.clear();
     if (menu_) lv_obj_delete(menu_);
+    previewMenuIndex_ = -1;
     menuContent_.reset(); menuRetained_=false; draftPreviewObject_=nullptr; menuUptime_=nullptr; sessionTrendLive_=false;
     if (toast_) lv_obj_delete(toast_);
     if (generatorIndicator_) lv_obj_delete(generatorIndicator_);
@@ -94,6 +96,12 @@ void ApplicationView::build(const Theme &theme) {
     battery_.create(screen);
     host_.statusX(Layout::StatusX);
     statusRight_ = -1;
+    // Rebuilt under a menu (a theme, a language): the shell in the new theme with the state pill as
+    // it was, as measurement() leaves it; the screen itself activates when the menu closes.
+    if (!shell.active) return;
+    host_.restore(shell);
+    paintShell();
+    refreshIndicators();
 }
 void ApplicationView::capture(const scope::FrameView &frame, bool held, unsigned channel, DataStatus health) {
     scope_.update(frame, held, channel, health);
@@ -114,6 +122,9 @@ void ApplicationView::refreshIndicators() {
     placeFps();
     placeClock();
 }
+void ApplicationView::raiseStatusIndicator(lv_obj_t *indicator) {
+    if (previewMenuIndex_ < 0) lv_obj_move_foreground(indicator);
+}
 // The run profile glyph: enabled in the Scope, left of the battery; beside a text battery USB, GEN and
 // the overview close up. Moved only when the setting, the mode or the battery display changes (never
 // by a reading, a state or the profile); the glyph unless no profile runs. No pill reaches either.
@@ -133,7 +144,7 @@ void ApplicationView::placeClock() {
     const bool visible = on && ui::ProfileGlyph::shown(clockMode_);
     if (visible == !lv_obj_is_hidden(clock_)) return;
     lv_obj_set_hidden(clock_, !visible);
-    if (visible) lv_obj_move_foreground(clock_);
+    if (visible) raiseStatusIndicator(clock_);
 }
 // Its ink on the bar as shown (the Scope's look, light or dark); invalidated only when it changes.
 void ApplicationView::paintClock() {
@@ -179,7 +190,7 @@ void ApplicationView::placeFps(bool force) {
     if (!force && visible == fpsVisible_) return;
     fpsVisible_ = visible;
     lv_obj_set_hidden(fps_, !visible);
-    if (visible) lv_obj_move_foreground(fps_);
+    if (visible) raiseStatusIndicator(fps_);
 }
 void ApplicationView::decoderResults(const ui::DecodeTable::Content &table, const char *info, const decoding::ResultSet *traced) {
     auto &t = host_.decodeTable();
@@ -284,6 +295,7 @@ void ApplicationView::measurement(const ApplicationState &state) {
     if (unsigned(state.mode) >= InstrumentModeCount) return;
     mode_ = state.mode;
     menuUptime_ = nullptr;
+    restoreMenuOrder();
     lv_obj_set_hidden(menu_, true);
     bode_.hide();
     bodeHeader_ = false;
@@ -296,6 +308,7 @@ void ApplicationView::measurement(const ApplicationState &state) {
 void ApplicationView::bodePlot(const ui::BodeViewData &data) {
     host_.overlay(true);
     menuUptime_ = nullptr;
+    restoreMenuOrder();
     lv_obj_set_hidden(menu_, true);
     if (!bodeHeader_) {
         bodeHeader_ = true;
@@ -309,12 +322,12 @@ void ApplicationView::generatorActive(bool enabled) {
     if (generatorOn_ == enabled) return;
     generatorOn_ = enabled;
     lv_obj_set_hidden(generatorIndicator_, !enabled);
-    if (enabled) lv_obj_move_foreground(generatorIndicator_);
+    if (enabled) raiseStatusIndicator(generatorIndicator_);
 }
 void ApplicationView::usbConnected(bool connected) {
     if (usbConnected_ == connected) return;
     usbConnected_ = connected; lv_obj_set_hidden(usbIndicator_,!connected);
-    if (connected) lv_obj_move_foreground(usbIndicator_);
+    if (connected) raiseStatusIndicator(usbIndicator_);
 }
 void ApplicationView::notify(Tooltip kind, const char *text, uint32_t now, Notice notice) {
     if (!Tooltips::shown(tooltipsHidden_, kind)) return; // Before LVGL: a hidden kind costs nothing.

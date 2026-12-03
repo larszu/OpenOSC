@@ -33,6 +33,7 @@ struct Theme {
     uint32_t math=StockMath,reference=0xa78bfa,cursor=0xe2e8f0;
     ElementStyle elements[InstrumentModeCount][ElementCount];
     static Theme defaults(LayoutPreset layout = LayoutPreset::Cards);
+    static const Theme &builtin();
 };
 class ThemeParser {
 public:

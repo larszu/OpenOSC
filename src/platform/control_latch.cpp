@@ -1,4 +1,5 @@
 #include "openosc/platform/control_latch.hpp"
+#include "openosc/board/current.hpp"
 #include "openosc/platform/board.hpp"
 #include "openosc/platform/critical_section.hpp"
 #include "openosc/platform/usb_trace.hpp"
@@ -13,6 +14,10 @@ void settle() {
         __NOP();
 }
 } // namespace
+void ControlLatch::holdPowerAtBoot() {
+    write(board::Current::BootPowerControlWord);
+}
+
 void ControlLatch::write(uint16_t value) {
     // Every shift disturbs the instrument's supply (see settle() above), so an
     // unchanged word is never resent.

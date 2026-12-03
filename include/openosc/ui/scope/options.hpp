@@ -20,6 +20,15 @@ enum class CursorLine : uint8_t { None, TimeA, TimeB, LevelA, LevelB };
 // Density grading (GitHub #85): a channel drawn by how often its recent fresh records crossed each
 // pixel (Persistence keeps the levels), in heat colours or one colour's intensity.
 enum class Grade : uint8_t { Off, Colors, Mono };
+struct DensityDuration {
+    static constexpr uint8_t Tenths[] = {0, 1, 2, 3, 10, 30};
+    static constexpr unsigned Count = sizeof Tenths;
+    static constexpr unsigned choice(uint16_t ms) {
+        for (unsigned i = 0; i < Count; ++i)
+            if (Tenths[i] * 100U == ms) return i;
+        return Count;
+    }
+};
 // Grid and trace brightness (GitHub #86): the percent of a colour shown over the plot's background
 // (100: the colour itself, 0: the background), in steps of Step. A trace keeps at least LowestTrace:
 // Visible hides it. A value between steps (a hand-edited file) moves to the adjacent step.
@@ -50,7 +59,10 @@ struct ChannelOptions {
     // Its trace's shade (Brightness, GitHub #86): trace, Peak Hold, Persistence, Glow, X-Y and
     // density alike; opacity stays the older see-through alpha of the settings file.
     uint8_t brightness = Brightness::Full;
+    uint8_t densityDuration = 0; // DensityDuration choice for Colors. Zero follows Persistence.
     bool graded() const { return grade != Grade::Off; }
+    bool hasDensityDuration() const { return grade == Grade::Colors && densityDuration != 0; }
+    uint16_t densityDurationMs() const { return DensityDuration::Tenths[densityDuration] * 100U; }
 };
 struct CursorOptions {
     uint16_t xA = 250, xB = 750, yA = 250, yB = 750;
@@ -120,9 +132,15 @@ struct Options {
     bool usesSquareGrid() const { return squareGrid; }
     bool showsSpectrum() const { return mode == Mode::Spectrum || mode == Mode::SpectrumOverlay; }
     bool showsMath() const { return math != Math::Off && (mode == Mode::Time || mode == Mode::SpectrumOverlay); }
-    // A density plane's history (GitHub #85): the persistence's, or DensityHistoryMs with none.
+    // Auto follows Persistence, with a one-second default when Persistence is off.
     static constexpr uint16_t DensityHistoryMs = 1000;
-    uint16_t densityHistoryMs() const { return persistenceMs ? persistenceMs : DensityHistoryMs; }
+    uint16_t densityHistoryMs(unsigned c) const {
+        if (channels[c].hasDensityDuration()) return channels[c].densityDurationMs();
+        return persistenceMs ? persistenceMs : DensityHistoryMs;
+    }
+    bool hasDensityDuration() const {
+        return graded() && (channels[0].hasDensityDuration() || channels[1].hasDensityDuration());
+    }
     bool graded() const { return (mode == Mode::Time || mode == Mode::SpectrumOverlay) && (channels[0].graded() || channels[1].graded()); }
     bool valid() const;
     bool sameTransform(const Options &other) const;

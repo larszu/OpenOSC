@@ -2,12 +2,12 @@
 #include "openosc/instrument/mode.hpp"
 
 namespace openosc {
-// Scope -> DMM -> GEN -> Scope: every board has all three (the ZT706S generator is its USART3 module).
+// MODE tap: alternate Scope and DMM. From the generator, return to Scope.
 constexpr MeasurementMode nextMode(MeasurementMode mode) {
-    return static_cast<MeasurementMode>((static_cast<unsigned>(mode) + 1) % InstrumentModeCount);
+    return mode == MeasurementMode::Oscilloscope ? MeasurementMode::Multimeter : MeasurementMode::Oscilloscope;
 }
-// MODE held: Scope <-> GEN; from the DMM, Scope first.
+// MODE hold: open the generator from Scope or DMM. From the generator, open DMM.
 constexpr MeasurementMode heldMode(MeasurementMode mode) {
-    return mode == MeasurementMode::Oscilloscope ? MeasurementMode::Generator : MeasurementMode::Oscilloscope;
+    return mode == MeasurementMode::Generator ? MeasurementMode::Multimeter : MeasurementMode::Generator;
 }
 } // namespace openosc

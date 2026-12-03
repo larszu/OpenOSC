@@ -23,8 +23,12 @@ struct Layout {
     // Arbitrary waveforms (CSV of DAC codes, docs/AWG.md): read by the ZT703S generator, which creates
     // the directory when its file list first opens; files come from a computer over Recovery's USB disk.
     static constexpr const char *Awg = "/openosc/AWG";
-    // Parents before children: the order prepare() creates them in.
-    static constexpr const char *Directories[] = {Root, Update, Backup, Settings, SettingsCopyDirectory, Ui, Calibration, Screenshots, Captures, Logs};
+    // Parents before children. Writers create the deferred directories when they first need them.
+    struct Directory { const char *path; bool deferred; };
+    static constexpr Directory Directories[] = {
+        {Root, false}, {Update, false}, {Settings, false}, {Ui, false}, {Calibration, false},
+        {Backup, true}, {SettingsCopyDirectory, true}, {Screenshots, true}, {Captures, true}, {Logs, true},
+    };
     static constexpr const char *SettingsFile = "/openosc/SETTINGS/settings.json";
     // Its own directory (own 4 KiB block): a cut erase spares SETTINGS and BACKUP's factory boot copy.
     static constexpr const char *SettingsCopy = "/openosc/SETCOPY/settings.json";

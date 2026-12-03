@@ -34,6 +34,9 @@
 //   limit clamps what plays and what the rows show; the saved start and stop stay as chosen (a lower
 //   drive and back keeps them).
 #include "openosc/application/controller.hpp"
+#include "openosc/application/menu_rows.hpp"
+#include "openosc/application/scpi_backend.hpp"
+#include "openosc/usb/instrument_usb.hpp"
 #include "openosc/i18n/utf8.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/acquisition/bode.hpp"
@@ -91,6 +94,7 @@ struct BodeSession {
     scope::BodeResults analysis;
     bool saving = false;       // A CSV of it being written: no new sweep.
     unsigned measured = 0;
+    uint32_t sweepId = 0;
     uint32_t timerHz = 0;      // ZT703S: the DAC timer's clock when the setup opened (the module has none).
     uint64_t maximum = 0;      // Millihertz: the sine's limit for the chosen drive (Drives::maximum).
     uint64_t tuning = 0;       // Millihertz: the frequency asked of the generator (tuned() confirms it).
@@ -539,6 +543,7 @@ void ApplicationController::startBodeSweep(uint32_t now) {
     const auto excitation = excitationOf(s, s.generator);
     if (const char *why = Drives::refusal(excitation)) { view_.notify(Tooltip::Unavailable, why, now); return; }
     if (!s.sweep.start(s.settings, grid, s.original, s.points)) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgBodeCannotStart), now); return; }
+    if (++s.sweepId == 0) ++s.sweepId;
     s.run = s.settings; s.excitation = excitation; s.runDrive = s.drive; // The run as it runs.
     s.analysis = {};
     // A and B at the first point, B active: B follows the sweep, B - A from its start (GitHub #79).
@@ -656,6 +661,8 @@ void ApplicationController::serviceBode(uint32_t now) {
         return;
     }
     decoder_.dropHostRecord(); // A host's decoded record would hold the capture's one slot.
+    // A USB host keeps the record it last read leased for 10 s, and that lease makes the sweep's capture fail.
+    if (usb_) usb_->yieldFrames();
     Instrument port(data_, s);
     s.sweep.step(port);
     if (s.sweep.index() != s.measured) {
@@ -676,6 +683,95 @@ void ApplicationController::serviceBode(uint32_t now) {
         ended(s, TextId::BodeFail);
         view_.notify(Tooltip::Critical, failure(f), now);
         showBode(true);
+    }
+}
+scpi::BodeReading InstrumentBackend::bodeReading() const {
+    if (!built) return {};
+    const auto &s = session();
+    const char *state = "IDLE";
+    if (s.sweep.running()) state = "RUN";
+    else switch (s.sweep.state()) {
+        case Sweep::State::Done: state = "DONE"; break;
+        case Sweep::State::Cancelled: state = "STOPPED"; break;
+        case Sweep::State::Failed: state = "FAILED"; break;
+        default: break;
+    }
+    return {s.points, state, s.sweep.count(), s.measured, s.sweepId};
+}
+// BODE:CONT (GitHub #333, remote/menus.cpp): the setup's rows while the panel is open and no sweep runs
+// (closed or running: -221), each committed into the saved setup as its keys commit it.
+int16_t ApplicationController::remoteBodeSetup(const char *name, const MenuRequest &request, uint32_t now) {
+    static constexpr MenuRows::Token Tokens[] = {
+        {"START", Rows::Start}, {"STOP", Rows::Stop}, {"DENSITY", Rows::Density}, {"SETTLE", Rows::Settle},
+        {"AVERAGES", Rows::Averages}, {"DRIVE", Rows::Level}, {"LOWCODE", Rows::LowCode}, {"HIGHCODE", Rows::HighCode}};
+    const auto *token = MenuRows::find(name, Tokens);
+    if (!token) return -224;
+    if (panel_ != Panel::Bode || bodeRunning()) return -221;
+    auto &s = session();
+    const bool setup = !view_.bode().visible(); // The rows on show (else the plot, results or table).
+    const bool write = request.op == MenuRequest::Op::Write;
+    if (write && setup) { Rows shown(s, data_.generator().settings(), prefs_.bode); cancelPanelEdit(Panel::Bode, shown); }
+    Rows rows(s, data_.generator().settings(), prefs_.bode);
+    const unsigned index = rows.index(Rows::Row(token->row));
+    if (rows.at(index) != token->row) return -221; // Custom's codes for the Custom drive only.
+    MenuRows::Outcome outcome;
+    const int16_t code = MenuRows::serve(rows, index, request, outcome);
+    if (outcome == MenuRows::Outcome::Changed && rows.keep(index, prefs_.bode)) changed(now);
+    if (outcome != MenuRows::Outcome::None && setup) { // A drive's change shows or hides Custom's codes.
+        const Rows shown(s, data_.generator().settings(), prefs_.bode);
+        view_.properties(shown, navigator_);
+    }
+    return code;
+}
+// BODE:ACT: the panel's own actions as its keys run them (Analyze > Bode, Run, F1 Stop, F2 setup, the
+// setup's Plot, Results and Save CSV, F4/MODE exit). Refused (-221) where the keys could not run them.
+int16_t ApplicationController::remoteBodeAction(const char *name, const MenuRequest &request, uint32_t now) {
+    enum : uint8_t { Open, Run, Stop, Setup, Plot, Results, SaveCsv, Exit };
+    static constexpr MenuRows::Token Tokens[] = {{"OPEN", Open}, {"RUN", Run}, {"STOP", Stop}, {"SETUP", Setup}, {"PLOT", Plot},
+                                                 {"RESULTS", Results}, {"SAVECSV", SaveCsv}, {"EXIT", Exit}};
+    const auto *token = MenuRows::find(name, Tokens);
+    if (!token) return -224;
+    const bool busy = shutdown_ != Shutdown::None || data_.zeroBusy() || autoBusy() || data_.interleaveMeasurement().active();
+    if (token->row == Open) {
+        if (panel_ == Panel::Bode) return 0;
+        // Over a property panel as from Analyze; never over Settings, a list of files, a confirmation or a wizard.
+        const bool modal = state_.settingsOpen || panel_ == Panel::Confirmation || panel_ == Panel::Images || panel_ == Panel::Captures ||
+                           panel_ == Panel::Sessions || panel_ == Panel::AwgFiles || panel_ == Panel::Zero ||
+                           panel_ == Panel::InterleaveMatch || panel_ == Panel::GainMatch || panel_ == Panel::Companion;
+        if (busy || modal) return -221;
+        openBode(now); // Or a notice why not (RUN, both channels, no interleave, the last restore whole).
+        return panel_ == Panel::Bode ? 0 : -221;
+    }
+    if (panel_ != Panel::Bode) return -221;
+    auto &s = session();
+    switch (token->row) {
+    case Run:
+        if (busy || bodeRunning()) return -221;
+        startBodeSweep(now);
+        if (!bodeRunning()) return -221;
+        request.releaseCapture(); // The first capture change is on the next sweep service pass.
+        return 0;
+    case Stop:
+        if (!bodeRunning()) return -221;
+        restore(data_, s, now);
+        ended(s, TextId::BodeStopped);
+        showBode(true);
+        return 0;
+    case Setup:
+        if (bodeRunning()) return -221;
+        if (view_.bode().visible()) { s.setupFromResult = true; showBode(false); }
+        return 0;
+    case Plot: case Results:
+        if (!s.measured) return -221;
+        s.results = token->row == Results;
+        showBode(true);
+        return 0;
+    case SaveCsv:
+        if (bodeRunning() || !s.measured) return -221;
+        saveBodeCsv(now);
+        return s.saving ? 0 : -221;
+    case Exit: finishBode(now, Tooltip::Done, tr(TextId::MsgBodeClosedScopeRestored)); return 0;
+    default: return -224;
     }
 }
 } // namespace openosc

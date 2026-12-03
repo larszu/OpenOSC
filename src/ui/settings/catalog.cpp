@@ -39,6 +39,7 @@ constexpr SettingsEntry scopeKeys[] = {
     {TextId::SettingsF2Hold, Action::ResetHold},
     {TextId::SettingsF4Hold, Action::ShortcutHold},
     {TextId::SettingsKeepScopeZoom, Action::KeepScopeZoom},
+    {TextId::SettingsInvertScaleKeys, Action::InvertScaleKeys},
     {TextId::Back, Action::Back},
 };
 // The transient notices each kind of Tooltip shows (GitHub #108); critical ones always show.

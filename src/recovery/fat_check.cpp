@@ -3,9 +3,27 @@
 #include "openosc/platform/board.hpp"
 
 namespace openosc {
-void FatCheckOperation::progress(const char* phase, uint32_t done, uint32_t total) {
-    Watchdog::progress(); // Each report is a checked or repaired step.
+bool FatCheckOperation::Sectors::startupExpired() const {
+    constexpr uint32_t StartupScanMs = 2500;
+    return startup && Board::milliseconds() - startupAt >= StartupScanMs;
+}
+bool FatCheckOperation::Sectors::read(uint32_t sector, uint8_t* data) {
+    return !startupExpired() && LocalSectors::read(sector, data);
+}
+bool FatCheckOperation::inspectForStartup() {
+    disk_.startupAt = Board::milliseconds();
+    disk_.startup = true;
+    const bool checked = checker_.check() && !disk_.startupExpired();
+    disk_.startup = false;
+    return checked;
+}
+void FatCheckOperation::checkpoint() {
+    Watchdog::progress();
     Board::service();
+}
+void FatCheckOperation::progress(const char* phase, uint32_t done, uint32_t total) {
+    checkpoint();
+    if (disk_.startup) return; // Leave the menu visible during the optional startup scan.
     if (done != total && Board::milliseconds() - lastDraw_ < 80) return;
     lastDraw_ = Board::milliseconds();
     screen_.progress(phase, done, total);

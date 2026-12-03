@@ -56,6 +56,7 @@ TextId Controls::nameId(unsigned row) const {
     case FftScale: return T::ControlsFftScale;
     case FftDc: return T::ControlsFftRemoveDc;
     case FftFullRate: return T::ControlsFftFullRate;
+    case FftAverages: return T::ControlsFftAverages;
     case CounterSource: return T::ControlsCounterSource;
     case CounterAverage: return T::ControlsCounterAverage;
     case CounterDecimals: return T::ControlsCounterDecimals;
@@ -82,7 +83,7 @@ unsigned Controls::choices(unsigned row) const {
     case Section: return unsigned(Group::Count);
     case Channel: case FftScale: case CounterEstimate: case CounterTimed: case MathCoupling: return 2;
     case FftSource: return 1U + enabled[0] + enabled[1];
-    case View: case GridStyle: case Average: case FftWindow: return 4;
+    case View: case GridStyle: case Average: case FftWindow: case FftAverages: return 4;
     case TraceStyle: case MathTrace: case TraceInterpolation: case SampleReduction: case CounterSource: case CounterAverage: return 3;
     case CounterDecimals: return 1 + CounterOptions::MaximumDecimals - CounterOptions::MinimumDecimals + 1; // Auto, 2..6.
     case Persistence: return sizeof Persistences / sizeof *Persistences;
@@ -122,6 +123,7 @@ unsigned Controls::choice(unsigned row) const {
     case VoltageCursors: return o.cursors.voltage;
     case FftDc: return o.spectrum.removeDc;
     case FftFullRate: return o.spectrum.fullRate;
+    case FftAverages: return indexOf(o.spectrum.averages, Averages);
     case CounterSource: return o.counter.source;
     case CounterAverage: return o.counter.average == 1 ? 0 : o.counter.average == 3 ? 1 : 2;
     case CounterEstimate: return o.counter.estimate;
@@ -172,13 +174,20 @@ void Controls::choiceName(unsigned row, unsigned i, char *text, size_t capacity)
         break;
     case CounterEstimate: take(estimates, 2); break;
     case CounterTimed: take(timings, 2); break;
-    case Persistence:
+    case Persistence: {
+        const auto autoDensity = [](const ChannelOptions &channel) { return channel.graded() && !channel.hasDensityDuration(); };
         if (i < choices(row) && Persistences[i] == InfinitePersistence) i18n::copy(text, capacity, T::ControlsInfinite);
         // A graded channel (GitHub #85) keeps its density for the persistence, or this with none.
-        else if (i == 0 && options.graded()) i18n::format<T::ControlsOffDensity>(text, capacity, i18n::Integer(long(Options::DensityHistoryMs / 1000U)));
+        else if (i == 0 && options.graded() && (autoDensity(options.channels[0]) || autoDensity(options.channels[1])))
+            i18n::format<T::ControlsOffDensity>(text, capacity, i18n::Integer(long(Options::DensityHistoryMs / 1000U)));
         else std::snprintf(text, capacity, "%u ms", i < choices(row) ? Persistences[i] : options.persistenceMs);
         break;
+    }
     case Average: std::snprintf(text, capacity, "%u", i < choices(row) ? Averages[i] : options.averaging); break;
+    case FftAverages: // Off, then the frame counts.
+        if (i && i < choices(row)) std::snprintf(text, capacity, "%u", Averages[i]);
+        else i18n::copy(text, capacity, i ? T::Count : T::Off);
+        break;
     case GridBrightness: // A value between the steps (choices()) as it is.
         std::snprintf(text, capacity, "%u%%", i < choices(row) ? Brightness::percent(i, Brightness::LowestGrid) : options.gridBrightness);
         break;

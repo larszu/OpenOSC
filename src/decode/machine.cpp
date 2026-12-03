@@ -51,17 +51,36 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
         return emplace<CanFdDecoder>().configure(o, fs);
     }
     case Protocol::Dmx512: return emplace<DmxDecoder>().configure(s.uartInverted(), fs);
+    case Protocol::OneWire: return emplace<OneWireDecoder>().configure(fs);
+    case Protocol::Modbus: { // The RS-485 line; baud rate, parity and stop bits as UART.
+        ModbusOptions o;
+        o.baud = s.uart.baud; o.parity = Parity(s.uart.parity); o.stopHalfBits = s.uart.stopHalfBits; o.inverted = s.uartInverted();
+        return emplace<ModbusDecoder>().configure(o, fs);
+    }
+    case Protocol::Ws2812: return emplace<Ws2812Decoder>().configure(fs);
+    case Protocol::Ir: return emplace<IrDecoder>().configure(fs);
+    case Protocol::Mdio: { // MDC on the Line row's channel, MDIO on the other.
+        MdioOptions o;
+        o.clockChannel = s.channel; o.dataChannel = uint8_t(s.channel ^ 1); o.windowPoints = window(m);
+        return emplace<MdioDecoder>().configure(o);
+    }
     default: decoder_ = nullptr; return false;
     }
 }
 void ProtocolMachine::initialLevel(uint8_t channel, int level) {
     if (protocol_ == Protocol::I2c) as<I2cDecoder>().initialLevel(channel, level);
     else if (protocol_ == Protocol::Spi) as<SpiDecoder>().initialLevel(channel, level);
+    else if (protocol_ == Protocol::Mdio) as<MdioDecoder>().initialLevel(channel, level);
 }
 uint32_t ProtocolMachine::dropped() const {
     switch (protocol_) {
     case Protocol::Uart: case Protocol::Rs232: case Protocol::Rs485: return as<UartDecoder>().dropped();
     case Protocol::Dmx512: return as<DmxDecoder>().dropped();
+    case Protocol::OneWire: return as<OneWireDecoder>().dropped();
+    case Protocol::Modbus: return as<ModbusDecoder>().dropped();
+    case Protocol::Ws2812: return as<Ws2812Decoder>().dropped();
+    case Protocol::Ir: return as<IrDecoder>().dropped();
+    case Protocol::Mdio: return as<MdioDecoder>().dropped();
     case Protocol::I2c: return as<I2cDecoder>().dropped();
     case Protocol::Spi: return as<SpiDecoder>().dropped();
     case Protocol::Lin: return as<LinDecoder>().dropped();
@@ -71,6 +90,7 @@ uint32_t ProtocolMachine::dropped() const {
 }
 uint32_t ProtocolMachine::overflows() const {
     return protocol_ == Protocol::I2c ? as<I2cDecoder>().windowOverflows()
-           : protocol_ == Protocol::Spi ? as<SpiDecoder>().windowOverflows() : 0;
+           : protocol_ == Protocol::Spi ? as<SpiDecoder>().windowOverflows()
+           : protocol_ == Protocol::Mdio ? as<MdioDecoder>().windowOverflows() : 0;
 }
 } // namespace openosc::decoding

@@ -21,7 +21,7 @@ enum class SettingsAction : uint8_t {
     Captures, ClearCaptures, // Settings > Files & USB > Waveforms and Clear waveforms (GitHub #186).
     Companion,
     MeterReadingSize,
-    MeterRememberFunction, KeepScopeZoom,
+    MeterRememberFunction, KeepScopeZoom, InvertScaleKeys,
     Language // Settings > Language: the user interface's language (i18n), in each language's own name.
 };
 struct SettingsEntry {

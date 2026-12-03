@@ -33,7 +33,8 @@ bool ApplicationController::setRemote(bool enabled, const char *left) {
         if (!uiReady_) { // The headless fallback: the display is brought up now.
             uiReady_ = display_.initialize();
             if (!uiReady_) return false;
-            if (!prefs_.useBuiltinTheme) themes_.reload();
+            if (prefs_.useBuiltinTheme()) themes_.loadBuiltin();
+            else themes_.reload();
             buildView();
             display_.enabled(true);
         }

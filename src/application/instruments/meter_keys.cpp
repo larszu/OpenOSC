@@ -126,7 +126,7 @@ ui::MeterProperties ApplicationController::meterProperties() const {
     return ui::MeterProperties(meter.displayed(),prefs_.meter.display,prefs_.meter.statistics,
         meter.relative().active() || meter.latest().peerRelative,
         data_.meterLogger().active(),data_.meterSerial().enabled(),data_.generator().enabled(),
-        prefs_.meter.readingFace(), prefs_.meter.shownPalette(), &themes_.theme(), prefs_.meter.hold.mode)
+        prefs_.meter.readingFace(), prefs_.meter.shownPalette(), &activeTheme(), prefs_.meter.hold.mode)
         .barGraph(prefs_.meter.bar).barUnit(prefs_.meter.barUnit).temperature(prefs_.meter.temperature).mcuJunction(meter.mcuJunction())
         .session(data_.meterSession().recording());
 }
@@ -135,6 +135,13 @@ void ApplicationController::refreshMeterPanel() {
     if (panel_ != Panel::Meter) return;
     meterEditor_ = meterProperties();
     view_.properties(meterEditor_, navigator_);
+}
+// The theme in force and the DMM cards' colour, as MeterScreen styles with: Default/Base show the real base.
+ui::MeterAppearanceProperties ApplicationController::meterAppearance() const {
+    const auto &theme = activeTheme();
+    const uint32_t cards = theme.elements[unsigned(MeasurementMode::Multimeter)][unsigned(ElementId::Parameters)].color;
+    return ui::MeterAppearanceProperties(prefs_.meter.palette, prefs_.meter.face, prefs_.meter.appearance,
+                                         appearanceEditor_.element(), &theme, cards, prefs_.meter.hybrid());
 }
 void ApplicationController::meterPanelKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
@@ -149,11 +156,7 @@ void ApplicationController::meterPanelKeys(uint32_t keys, uint32_t now) {
         return;
     }
     if (outcome == Outcome::Open) { // Appearance: its own list, over the base the panel shows.
-        // The theme in force and the DMM cards' colour, as MeterScreen styles with: Default/Base show the real base.
-        const auto &theme = themes_.theme();
-        const uint32_t cards = theme.elements[unsigned(MeasurementMode::Multimeter)][unsigned(ElementId::Parameters)].color;
-        appearanceEditor_ = ui::MeterAppearanceProperties(prefs_.meter.palette, prefs_.meter.face, prefs_.meter.appearance,
-                                                          appearanceEditor_.element(), &theme, cards, prefs_.meter.hybrid());
+        appearanceEditor_ = meterAppearance();
         openPanel(Panel::MeterAppearance, appearanceEditor_);
         return;
     }
@@ -180,16 +183,17 @@ void ApplicationController::meterAppearanceKeys(uint32_t keys, uint32_t now) {
         navigator_.reset(appearanceEditor_.index(action));
         if (done) view_.notify(Tooltip::Done, done, now);
     }
-    if (outcome == Outcome::Changed || outcome == Outcome::Activate) {
-        auto &meter = prefs_.meter;
-        const auto &e = appearanceEditor_;
-        const uint32_t preset = e.hybrid() ? MeterPreferences::HybridPreset : MeterPreferences::CustomPreset;
-        if (meter.preset != preset || meter.palette != e.palette() || meter.face != e.face() || meter.appearance != e.appearance()) {
-            meter.palette = e.palette(); meter.face = e.face(); meter.appearance = e.appearance(); meter.preset = preset;
-            changed(now); dataRefresh_ = true;
-        }
-    }
+    if (outcome == Outcome::Changed || outcome == Outcome::Activate) applyMeterAppearance(appearanceEditor_, now);
     view_.properties(appearanceEditor_, navigator_);
+}
+// The DMM look (Appearance's keys, SYST:DMM:CONT LOOK...): the preset and the Custom look, saved when they changed.
+void ApplicationController::applyMeterAppearance(const ui::MeterAppearanceProperties &e, uint32_t now) {
+    auto &meter = prefs_.meter;
+    const uint32_t preset = e.hybrid() ? MeterPreferences::HybridPreset : MeterPreferences::CustomPreset;
+    if (meter.preset != preset || meter.palette != e.palette() || meter.face != e.face() || meter.appearance != e.appearance()) {
+        meter.palette = e.palette(); meter.face = e.face(); meter.appearance = e.appearance(); meter.preset = preset;
+        changed(now); dataRefresh_ = true;
+    }
 }
 // A tooltip when the junction in effect is outside the window of the selected thermocouple type.
 void ApplicationController::notifyJunctionWindow(uint32_t now) {
@@ -206,33 +210,33 @@ void ApplicationController::notifyJunctionWindow(uint32_t now) {
 // and serial (from when it opened, or a HOLD's reading) is never compared with the instrument then.
 // Range, REL, log and serial apply that one choice; what is refused is said and the panel shows the
 // instrument as it is.
-void ApplicationController::meterChanged(unsigned row, uint32_t now) {
+bool ApplicationController::meterChanged(unsigned row, uint32_t now) {
     using Row = ui::MeterProperties::Row;
     const auto &meter=data_.meter();
-    const auto refused = [&](Tooltip kind, const char *why) { view_.notify(kind, why, now); meterEditor_ = meterProperties(); };
+    const auto refused = [&](Tooltip kind, const char *why) { view_.notify(kind, why, now); meterEditor_ = meterProperties(); return false; };
     switch (row) {
     case Row::Range: // Already so: nothing (not even the hold mode's window restarts).
         if (meterEditor_.automatic() != (meter.latest().range == dmm::RangeMode::Auto) &&
             !meterCommand(data_.setDmmAuto(meterEditor_.automatic())))
             return refused(Tooltip::Unavailable, tr(TextId::MsgRangeCommandBusy));
-        return;
+        return true;
     case Row::Relative: // A REL command restarts the statistics: only when it changes REL.
         if (meterEditor_.relative() != (meter.relative().active() || meter.latest().peerRelative) &&
             !data_.relativeMeter(meterEditor_.relative()))
             return refused(Tooltip::Unavailable, tr(TextId::MsgRelNeedsAValidCurrentReading));
-        return;
+        return true;
     case Row::Logging: {
         auto &logger=data_.meterLogger();
-        if (meterEditor_.logging() == logger.active()) return;
+        if (meterEditor_.logging() == logger.active()) return true;
         if (logger.active()) logger.finish();
         else if (!logger.begin(1024*1024)) return refused(Tooltip::Critical, tr(TextId::MsgCannotStartCsvLogging));
-        return;
+        return true;
     }
     case Row::SerialOutput:
-        if (meterEditor_.serial() == data_.meterSerial().enabled()) return;
+        if (meterEditor_.serial() == data_.meterSerial().enabled()) return true;
         if (!data_.serialMeter(meterEditor_.serial())) return refused(Tooltip::Unavailable, tr(TextId::MsgSerialOutputBusyTurnGenOff));
         serialWatched_=data_.meterSerial().enabled();
-        return;
+        return true;
     case Row::Display: prefs_.meter.display=meterEditor_.display(); break;
     case Row::Statistics: // Turning it on leaves the Statistics display (MeterProperties::choose).
         prefs_.meter.statistics=meterEditor_.statistics(); prefs_.meter.display=meterEditor_.display(); break;
@@ -243,19 +247,20 @@ void ApplicationController::meterChanged(unsigned row, uint32_t now) {
     // Base digits is the digits' face: it also clears a Reading font override (Hybrid's IBM, kept by
     // custom()), which would otherwise win over it.
     case Row::Digits:
-        if (meterEditor_.face() == prefs_.meter.readingFace()) return;
+        if (meterEditor_.face() == prefs_.meter.readingFace()) return true;
         prefs_.meter.custom(); prefs_.meter.face=meterEditor_.face();
         prefs_.meter.appearance[MeterRole::Reading].font = MeterRoleStyle::Inherit; break;
     case Row::Colors:
-        if (meterEditor_.palette() == prefs_.meter.shownPalette()) return;
+        if (meterEditor_.palette() == prefs_.meter.shownPalette()) return true;
         prefs_.meter.custom(); prefs_.meter.palette=meterEditor_.palette(); break;
     case Row::ThermocoupleType: case Row::JunctionSource: case Row::ColdJunction: case Row::TemperatureUnit:
         meterTemperatureSettings(meterEditor_.temperature(), now);
         meterEditor_ = meterProperties();
         notifyJunctionWindow(now);
-        return;
-    default: return;
+        return true;
+    default: return true;
     }
     changed(now); dataRefresh_=true;
+    return true;
 }
 } // namespace openosc

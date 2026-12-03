@@ -30,6 +30,7 @@ void Painter::draw() {
             ? RecordGaps::of(model_.viewport(), model_.metadata().samples) : RecordGaps{};
         recordGaps(gaps);
         grid();
+        recordEdges(gaps);
         if (!ready)
             text(tr(TextId::NoData), std::max<int>(2, (lv_area_get_width(&area_) - 60) / 2),
                  lv_area_get_height(&area_) / 2 - 6, palette_.readout);

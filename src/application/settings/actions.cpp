@@ -58,7 +58,7 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
         saves_.dropSettings();
         applyPreferences();
         const auto applied = applyDataPreferences();
-        if (prefs_.useBuiltinTheme) themes_.defaults();
+        if (prefs_.useBuiltinTheme()) themes_.loadBuiltin();
         else themes_.reload();
         buildView();
         reloadPreferencesNotice(applied, discarded, now);
@@ -68,7 +68,7 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
         if (themes_.reload()) {
             const bool discarded = saves_.themePending();
             saves_.dropTheme();
-            prefs_.useBuiltinTheme = 0;
+            prefs_.theme = Preferences::ThemeMode::Custom;
             changed(now);
             buildView();
             const char *notice = ThemeNotice::text(themes_);
@@ -77,11 +77,7 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
         } else view_.notify(Tooltip::Critical, themes_.error(), now);
         break;
     case ui::SettingsAction::BuiltinTheme:
-        saves_.dropTheme();
-        themes_.defaults();
-        prefs_.useBuiltinTheme = 1;
-        changed(now);
-        buildView();
+        useBuiltinTheme(now);
         break;
     case ui::SettingsAction::Storage:
         fs_.refreshFree();

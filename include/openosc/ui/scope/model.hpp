@@ -55,7 +55,8 @@ public:
     bool project(const scope::FrameView &frame, unsigned width, unsigned height, uint32_t now,
                  const ColumnCache *cache = nullptr);
     void trigger(scope::Channel channel, double codes); // In this record's codes; may lie off screen.
-    // Move the displayed time traces while the next acquisition settles (GitHub #266).
+    // Move cached time traces using the next analog position and current digital position (#266, #320, #322).
+    // A null next record clears the preview.
     bool previewPositions(const scope::FrameMetadata *next);
     int positionOffset(unsigned channel) const { return positionOffsets_[channel]; }
     bool cursorLines(const CursorOptions &cursors); // Only the overlay changes: nothing is re-projected.
@@ -93,7 +94,7 @@ public:
     bool hasReference() const { return reference_; }
     int referenceOffset() const { return referenceOffset_; }
     unsigned xyCount() const { return xyCount_; }
-    bool agePersistence(uint32_t now) { return storage_.persistence.advance(now, options_.persistenceMs); }
+    bool agePersistence(uint32_t now);
     // HOLD (GitHub #85): no record steps or ages a density plane, and the time held ages nothing after.
     void hold(bool held, uint32_t now);
     // Reduction::Adaptive decides the next projection from its record alone (a record taken while held,
@@ -113,6 +114,16 @@ public:
     }
     scope::Channel triggerChannel() const { return triggerChannel_; }
     const scope::SpectrumResult &spectrum() const { return spectrum_.result; }
+    // The shown FFT magnitudes in codes, bins 0 .. spectrum().bins - 1 at spectrum().binHz each: the
+    // power mean of spectrum().averaged frames (GitHub #335).
+    const float *spectrumMagnitudes() const { return spectrum_.amplitude; }
+    // A valid FFT of the shown view, calculated for its current options and record: false while a
+    // configured change waits for its projection, in a view without the FFT and without a valid result.
+    bool spectrumCurrent() const {
+        return valid_ && options_.showsSpectrum() && !spectrumDirty_ && spectrum_.result.valid;
+    }
+    // Counts valid FFT calculations (0: none yet); kept across reset() and clear().
+    uint32_t spectrumRevision() const { return spectrumRevision_; }
     double spectrumFrequency(unsigned permille) const;
 
 private:
@@ -123,7 +134,8 @@ private:
     // bands: the robust estimate of each channel, from the columns when aggregated; completed here.
     void screenSeries(const scope::FrameView &frame, const Viewport &window, const Source &source, scope::BandEstimate (&bands)[2]);
     bool projectXY(const scope::FrameView &frame);
-    bool projectSpectrum(const scope::FrameView &frame, bool recalculate);
+    // continuing: a new frame in the shown spectrum's context, which joins its mean (FFT averages).
+    bool projectSpectrum(const scope::FrameView &frame, bool recalculate, bool continuing);
     void accumulate(uint32_t now);
     Storage &storage_;
     scope::SpectrumStorage &spectrum_;
@@ -137,7 +149,10 @@ private:
     int16_t positionOffsets_[2]{};
     int16_t referenceOffset_ = 0;
     uint8_t mathScaleStep_ = 0;
+    uint8_t projectedDivisions_ = PlotFrame::DefaultVerticalDivisions;
     bool spectrumDirty_ = true;
+    bool spectrumRestart_ = true; // The FFT mean starts again with the next transform (GitHub #335).
+    uint32_t spectrumRevision_ = 0;
     double firstBin_=0,binSpan_=0;
     double mathPerDivision_ = 0;
     scope::Channel triggerChannel_ = scope::Channel::Ch1;

@@ -75,7 +75,7 @@ void Persistence::clearPixels() {
     std::memset(activeRows_,0,sizeof activeRows_);
     activeChannels_=0;
     peak_[0]=peak_[1]=0;
-    densityClock_=false;
+    densityClock_=0;
 }
 void Persistence::clearPlane(unsigned c) {
     if (c<2) peak_[c]=0;
@@ -100,7 +100,7 @@ bool Persistence::advance(uint32_t now, uint16_t duration) {
         tickAt_=now;
         return changed;
     }
-    // Only the trails fade with time; a density plane changes with its records alone.
+    // Density planes have their own clocks.
     const auto trails=uint8_t(activeChannels_&~graded_);
     if (!trails) { tickAt_=now; return false; }
     if (!duration_ || infinite()) return false;
@@ -198,25 +198,32 @@ void Persistence::halveDensity(unsigned c) {
 }
 void Persistence::clearDensity() {
     for (unsigned c=0; c<2; ++c) if (graded(c)) clearPlane(c);
-    densityClock_=false;
+    densityClock_=0;
 }
-void Persistence::densityRecord(uint32_t now,uint16_t history) {
+bool Persistence::advanceDensity(unsigned c, uint32_t now, uint16_t history) {
+    if (!graded(c) || history == InfinitePersistence) return false;
+    const auto bit = uint8_t(1U << c);
+    if (!(densityClock_ & bit)) {
+        densityClock_ |= bit;
+        densityAt_[c] = now;
+        return false;
+    }
+    const int32_t elapsed = int32_t(now - densityAt_[c]);
+    if (elapsed <= 0) return false;
+    const unsigned interval = std::max(1U, unsigned(history) / 2);
+    const unsigned levels = unsigned(elapsed) / interval;
+    if (!levels) return false;
+    densityAt_[c] += levels * interval;
+    if (!hasPixels(c)) return false;
+    ageDensity(c, levels);
+    return true;
+}
+void Persistence::densityRecord(uint32_t now, uint16_t history1, uint16_t history2) {
     if (!graded_) return;
-    unsigned levels=0;
-    if (history==InfinitePersistence) { // Never lowered with time.
-    } else if (!densityClock_) {
-        densityClock_=true;
-        densityAt_=now;
-    } else if (int32_t(now-densityAt_)>0) {
-        const unsigned interval=std::max(1U,unsigned(history)/2);
-        levels=std::min(unsigned(now-densityAt_)/interval,TopLevel);
-        densityAt_ += unsigned(now-densityAt_)/interval*interval;
-    }
-    for (unsigned c=0; c<2; ++c) {
-        if (!graded(c) || !hasPixels(c)) continue;
-        if (levels) ageDensity(c,levels);
-        if (peak_[c]>=TopLevel) halveDensity(c); // Saturated: room for the path every record crosses.
-    }
+    advanceDensity(0, now, history1);
+    advanceDensity(1, now, history2);
+    for (unsigned c=0; c<2; ++c)
+        if (graded(c) && peak_[c]>=TopLevel) halveDensity(c); // Saturated: room for the path every record crosses.
     // The record's gate: FirstLevel + 1 plus the trailing zeros of a 32-bit xorshift (never 0).
     random_ ^= random_<<13; random_ ^= random_>>17; random_ ^= random_<<5;
     gate_=uint8_t(std::min<unsigned>(TopLevel,FirstLevel+1+unsigned(__builtin_ctz(random_))));
@@ -307,7 +314,7 @@ void Persistence::group(unsigned c,unsigned x,const Range *ranges,unsigned count
 }
 void Model::accumulate(uint32_t now) {
     auto &p=storage_.persistence;
-    if (!held_) p.densityRecord(now,options_.densityHistoryMs());
+    if (!held_) p.densityRecord(now,options_.densityHistoryMs(0),options_.densityHistoryMs(1));
     if (options_.mode==Mode::XY) {
         Point previous;
         for (unsigned i=0; i<xyCount_; ++i) {

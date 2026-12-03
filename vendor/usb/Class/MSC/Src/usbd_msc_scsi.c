@@ -1167,6 +1167,13 @@ static int8_t SCSI_ProcessWrite(USBD_HandleTypeDef *pdev, uint8_t lun)
 
   len = MIN(len, MSC_MEDIA_PACKET);
 
+  /* OpenOSC: a short OUT transfer leaves stale bytes in the BOT buffer. */
+  if (USBD_LL_GetRxDataSize(pdev, MSCOutEpAdd) != len)
+  {
+    SCSI_SenseCode(pdev, lun, ABORTED_COMMAND, WRITE_FAULT);
+    return -1;
+  }
+
   if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->Write(lun, hmsc->bot_data,
                                                                      hmsc->scsi_blk_addr,
                                                                      (len / hmsc->scsi_blk_size)) < 0)

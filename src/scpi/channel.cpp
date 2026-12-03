@@ -3,6 +3,11 @@
 #include <cmath>
 
 namespace openosc::scpi {
+bool Engine::voltageRange(double millivolts, unsigned &index) {
+    if (!(millivolts >= 1 && millivolts <= scope::VoltageRanges::Values[scope::VoltageRanges::Count - 1])) return false;
+    const double rounded = std::round(millivolts);
+    return std::abs(millivolts - rounded) <= 1e-6 && scope::VoltageRanges::index(uint32_t(rounded), index);
+}
 bool Engine::channelCommand(const Command &c) {
     unsigned channel = 0;
     const auto match = [&](const char *pattern) { return Header::matches(c.header, pattern, &channel); };
@@ -41,7 +46,7 @@ bool Engine::channelCommand(const Command &c) {
         if (c.query) number(volts * (range ? 8 : 1));
         else { double value; if (argument(c, value, Header::Unit::Voltage)) {
             unsigned index; const double mv = value / factor * 1000 / (range ? 8 : 1);
-            if (mv < 1 || mv > 10000 || std::abs(mv - std::round(mv)) > 1e-6 || !scope::VoltageRanges::index(std::lround(mv), index)) error(-222);
+            if (!voltageRange(mv, index)) error(-222);
             else { f.range[channel] = index; apply(r); } } }
     } else if (offset) {
         if (c.query) number((80 - f.position[channel]) * volts / 20);

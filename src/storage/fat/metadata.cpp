@@ -1,7 +1,17 @@
 #include "openosc/storage/fat/checker.hpp"
+#include <algorithm>
 #include <cstring>
 
 namespace openosc::fat {
+bool Checker::erasedTail(const uint8_t* target, const uint8_t* source, uint32_t bytes) {
+    constexpr uint32_t NorPageBytes = 256;
+    // NOR programs pages in ascending order. Accept an identical prefix followed only by erased pages.
+    for (uint32_t offset = 0; offset < bytes; offset += NorPageBytes) {
+        if (std::memcmp(target + offset, source + offset, NorPageBytes))
+            return std::all_of(target + offset, target + bytes, [](uint8_t byte) { return byte == 0xff; });
+    }
+    return false;
+}
 bool Checker::metadata() {
     const auto& g = volume_.geometry();
     if (!volume_.read(g.start, buffer_)) return false;
@@ -9,10 +19,6 @@ bool Checker::metadata() {
     report_.dirty = buffer_[g.bits == 32 ? 65 : 37] & 1;
     std::memset(mismatch_, 0, sizeof mismatch_);
     std::memset(erasedActive_, 0, sizeof erasedActive_);
-    const auto erased = [&](const uint8_t* data) {
-        for (unsigned i = 0; i < g.sectorBytes; ++i) if (data[i] != 0xff) return false;
-        return true;
-    };
     uint8_t other[4096];
     for (uint32_t sector = 0; sector < g.fatSectors; ++sector) {
         if (!volume_.read(g.fatStart(g.activeFat) + sector, buffer_)) return false;
@@ -22,8 +28,8 @@ bool Checker::metadata() {
             fingerprint_.update(other, g.sectorBytes);
             if (!std::memcmp(buffer_, other, g.sectorBytes)) continue;
             ++report_.mirrorErrors;
-            const bool active = erased(buffer_);
-            if (active == erased(other)) continue; // Both or neither erased: no side is proven stale.
+            const bool active = erasedTail(buffer_, other, g.sectorBytes);
+            if (!active && !erasedTail(other, buffer_, g.sectorBytes)) continue;
             ++report_.erasedFatSectors;
             if (sector >= MaxFatSectors) continue;  // Beyond the maps: never restorable (mirrorCandidate).
             mismatch_[sector / 8] |= 1U << (sector & 7);

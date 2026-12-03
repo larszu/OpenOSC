@@ -16,6 +16,15 @@ void ApplicationView::imagePreview(const char *name,const uint16_t *pixels, bool
     lv_obj_set_size(menu_,320,fullSize ? 240 : 220);
     lv_obj_set_style_border_width(menu_,fullSize ? 0 : 1,0);
     imageBrowser_.preview(menu_,menuPalette_,name,pixels,fullSize,keys);
+    if (fullSize) {
+        previewMenuIndex_ = lv_obj_get_index(menu_);
+        lv_obj_move_foreground(menu_);
+    }
+}
+void ApplicationView::restoreMenuOrder() {
+    if (previewMenuIndex_ < 0) return;
+    lv_obj_move_to_index(menu_, previewMenuIndex_);
+    previewMenuIndex_ = -1;
 }
 void ApplicationView::sessions(const ui::ImageList &list) {
     menuFrame(TextId::SessionsTitle);

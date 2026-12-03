@@ -1,4 +1,5 @@
 #include "openosc/application/controller.hpp"
+#include "openosc/application/menu_rows.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/platform/input.hpp"
 #include "openosc/ui/scope/trace_move.hpp"
@@ -49,9 +50,9 @@ void ApplicationController::plotKeys(uint32_t keys, uint32_t now, bool fine) {
 }
 // A committed field, a view shortcut (Count), or an action row.
 // Refused, the drafts return to the view in force (the panel never shows an unapplied value).
-bool ApplicationController::applyDisplay(unsigned row, uint32_t now) {
+bool ApplicationController::applyDisplay(unsigned row, uint32_t now, const MenuRequest *remote) {
     if (row == plot::Controls::CenterTrigger) {
-        const bool centered = centerTrigger(now);
+        const bool centered = centerTrigger(now, remote);
         plotControls_.options = view_.waveform().options();
         return centered;
     }
@@ -91,7 +92,8 @@ bool ApplicationController::applyDisplay(unsigned row, uint32_t now) {
     if (plotControls_.options.showsSpectrum() && !plotControls_.enabled[plotControls_.options.spectrum.channel] &&
         plotControls_.enabled[plotControls_.options.spectrum.channel ^ 1])
         plotControls_.options.spectrum.channel ^= 1;
-    if (!changePlotMode(plotControls_.options,view_.waveform().options().mode,now)) return refuse(tr(TextId::MsgFinishDataTransferFirst));
+    if (remote && plot::XyMode::crossed(widget.options().mode, plotControls_.options.mode)) remote->releaseCapture();
+    if (!changePlotMode(plotControls_.options,widget.options().mode,now)) return refuse(tr(TextId::MsgFinishDataTransferFirst));
     if (row == plot::Controls::FftSource && plotControls_.options.mode == plot::Mode::Spectrum) {
         plotControls_.channel = plotControls_.options.spectrum.channel;
         plotControls_.options.cursors.channel = plotControls_.channel;

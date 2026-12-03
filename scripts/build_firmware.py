@@ -5,15 +5,19 @@ import argparse
 import csv
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 from shutil import copyfile
 import struct
 import subprocess
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import zlib
 
 import bin_to_ztk
 import board_config
+import i18n
 import package_image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,39 +91,83 @@ def package(build, output, version, app_environment=APP):
     return usb, ota, web_recovery
 
 
-def stage_release(version, esp_images):
-    release = ROOT / "build/releases" / f"v{version}"
-    output = release / "assets"
-    output.mkdir(parents=True, exist_ok=True)
-    build = ROOT / ".pio/build"
+def zip_file(archive, name, data):
+    # Timestamp-independent ZIP entries so identical inputs have identical checksums.
+    archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
 
-    sources = []
-    for board_id, recovery_env, firmware_env in STM32_BUILDS:
-        board = board_config.load(board_id)
-        sources += [
-            build / recovery_env / bin_to_ztk.MODELS[str(board.model)].filename,
-            build / firmware_env / package_image.image_name(board),
-        ]
-    assets = [(source, f"{source.stem}-v{version}{source.suffix}") for source in sources]
+
+def build_stm32(version, staged):
+    # Reuse objects between languages while keeping release builds out of the normal .pio/build.
+    with TemporaryDirectory(prefix="stm32-release-", dir=ROOT / "build") as directory, \
+         ZipFile(staged / f"OpenOSC-Localized-Firmware-v{version}.zip", "w") as translations:
+        build = Path(directory)
+        for locale in i18n.load():
+            english_only = locale.code == "en"
+            environments = [env for _, recovery, firmware in STM32_BUILDS
+                            for env in ((recovery, firmware) if english_only else (firmware,))]
+            command = ["pio", "run"] + [arg for env in environments for arg in ("-e", env)]
+            environment = {**os.environ, "PLATFORMIO_BUILD_DIR": directory, "OPENOSC_RELEASE_LANGUAGE": locale.code}
+            print(f"Building {locale.code if english_only else 'en+' + locale.code}", flush=True)
+            subprocess.run(command, cwd=ROOT, env=environment, check=True)
+
+            for board_id, recovery_env, firmware_env in STM32_BUILDS:
+                board = board_config.load(board_id)
+                firmware = build / firmware_env / package_image.image_name(board)
+                data = firmware.read_bytes()
+                _, resources = package_image.unbundle(data, board)
+                if bool(resources) == english_only:
+                    raise ValueError(f"Unexpected font resources for {board.name}/{locale.code}")
+                if english_only:
+                    recovery = build / recovery_env / bin_to_ztk.MODELS[str(board.model)].filename
+                    copyfile(recovery, staged / f"{recovery.stem}-v{version}.ZTK")
+                    (staged / f"{firmware.stem}-v{version}.OSC").write_bytes(data)
+                else:
+                    zip_file(translations, f"{firmware.stem}-v{version}-en-{locale.code}.OSC", data)
+
+
+def esp_members(version, esp_images):
     usb, ota, recovery = esp_images
-    assets += [
+    return (
         (usb, f"esp32c3-addon-v{version}.bin"),
         (ota, f"esp32c3-addon-app-v{version}.bin"),
         (recovery, f"esp32c3-addon-recovery-v{version}.bin"),
-    ]
-    checksums = []
-    for source, name in assets:
-        destination = output / name
-        copyfile(source, destination)
-        checksums.append(f"{sha256(destination.read_bytes()).hexdigest()}  {name}\n")
-        print(destination.relative_to(ROOT))
-    (release / "SHA256SUMS").write_text("".join(checksums), encoding="ascii")
+    )
+
+
+def stage_release(version, esp_images, release):
+    output = release / "assets"
+    output.mkdir(parents=True, exist_ok=True)
+    members = esp_members(version, esp_images)
+    with TemporaryDirectory(prefix=".staging-", dir=release) as directory:
+        staged = Path(directory)
+        build_stm32(version, staged)
+        with ZipFile(staged / f"OpenOSC-ESP32-C3-v{version}.zip", "w") as archive:
+            for source, name in members:
+                zip_file(archive, name, source.read_bytes())
+
+        files = sorted(staged.iterdir())
+        legacy = {name for _, name in members}
+        unexpected = {path.name for path in output.iterdir()} - {path.name for path in files} - legacy
+        if unexpected:
+            raise ValueError(f"Unexpected files in {output}: {', '.join(sorted(unexpected))}. Use --release-dir for a separate build.")
+        checksums = [f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in files]
+        manifest = staged / "SHA256SUMS"
+        manifest.write_text("".join(checksums), encoding="ascii")
+        for path in files:
+            destination = output / path.name
+            path.replace(destination)
+            print(destination)
+        # Releases before the ZIP layout staged these same generated images individually.
+        for name in legacy:
+            (output / name).unlink(missing_ok=True)
+        manifest.replace(release / "SHA256SUMS")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--esp32-only", action="store_true", help="Build and package only the ESP32-C3 companion")
     parser.add_argument("--panel", action="store_true", help="Include the OpenOSC Panel bundle in the ESP32-C3 companion")
+    parser.add_argument("--release-dir", type=Path, help="Stage release assets here instead of build/releases/vX.Y.Z")
     options = parser.parse_args()
     version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
@@ -133,8 +181,6 @@ def main():
             parser.error("place an OpenOSC Panel checkout with build:bundle in private/openosc-panel first")
         subprocess.run(["npm", "ci"], cwd=panel, check=True)
         subprocess.run(["npm", "run", "build:bundle"], cwd=panel, check=True)
-    if not esp_only:
-        subprocess.run(["pio", "run"], cwd=ROOT, check=True)
     for environment in (app_environment, RECOVERY):
         build = ESP_BUILD / environment
         description = build / "project_description.json"
@@ -144,7 +190,8 @@ def main():
     subprocess.run(["pio", "run", "-d", str(ESP), "-e", app_environment, "-e", RECOVERY], cwd=ROOT, check=True)
     esp_images = package(ESP_BUILD, output, version, app_environment)
     if not esp_only:
-        stage_release(version, esp_images)
+        release = options.release_dir or ROOT / "build/releases" / f"v{version}"
+        stage_release(version, esp_images, release.resolve())
 
 
 if __name__ == "__main__":

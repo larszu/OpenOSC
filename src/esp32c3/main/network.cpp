@@ -18,6 +18,7 @@ namespace openosc::companion {
 namespace {
 constexpr uint32_t ValidEpoch = 1704067200; // 2024-01-01 UTC.
 constexpr uint16_t ScpiPort = 5025, SwdPort = 4441;
+constexpr uint32_t StationRetryMs = 2000, StationRetryMaxMs = 16000;
 void release(int &fd) { if (fd >= 0) { close(fd); fd = -1; } }
 int bound(int type, uint16_t port) {
     int fd = socket(AF_INET, type, 0);
@@ -98,6 +99,7 @@ void Network::wifiOff() {
     up_ = scanning_ = false;
     joiningUntil_ = 0;
     scanDone_ = false;
+    stationDisconnected_ = false;
 }
 void Network::shutdown() { wifiOff(); }
 bool Network::mode(Mode value, uint32_t now) {
@@ -119,7 +121,11 @@ bool Network::mode(Mode value, uint32_t now) {
         return false;
     }
     mode_ = value;
-    if (!access) joiningUntil_ = now + 20000u;
+    if (!access) {
+        joiningUntil_ = now + 20000u;
+        stationAttemptAt_ = now;
+        stationRetryMs_ = StationRetryMs;
+    }
     return true;
 }
 
@@ -148,6 +154,9 @@ void Network::event(void *context, esp_event_base_t, int32_t id, void *) {
     auto &network = *static_cast<Network *>(context);
     switch (id) {
     case WIFI_EVENT_SCAN_DONE: network.scanDone_ = true; break;
+    case WIFI_EVENT_STA_START:
+    case WIFI_EVENT_STA_CONNECTED: network.stationDisconnected_ = false; break;
+    case WIFI_EVENT_STA_DISCONNECTED: network.stationDisconnected_ = true; break;
     case WIFI_EVENT_AP_STOP: network.apClients_ = false; break;
     case WIFI_EVENT_AP_STACONNECTED:
     case WIFI_EVENT_AP_STADISCONNECTED: {
@@ -208,6 +217,7 @@ bool Network::setWifiPower(uint8_t value) {
         return false;
     }
     wifiPower_ = value;
+    stationRetryMs_ = StationRetryMs;
     return true;
 }
 bool Network::setApPassword(const char *value, uint32_t now) {
@@ -246,6 +256,15 @@ void Network::poll(uint32_t now) {
     }
     const uint32_t ip = ipv4();
     if (joiningUntil_ && (ip || int32_t(now - joiningUntil_) >= 0)) joiningUntil_ = 0;
+    if (ip) stationRetryMs_ = StationRetryMs;
+    // Rejoin in the main loop so a disconnect posted by a deliberate stop cannot restart Wi-Fi.
+    // A scan can delay the retry. A failed connection posts another disconnect event.
+    if (mode_ == Mode::Station && !ip && !scanning_ && uint32_t(now - stationAttemptAt_) >= stationRetryMs_ &&
+        stationDisconnected_.exchange(false)) {
+        stationAttemptAt_ = now;
+        stationRetryMs_ = std::min(stationRetryMs_ * 2, StationRetryMaxMs);
+        if (esp_wifi_connect() != ESP_OK) stationDisconnected_ = true;
+    }
     if (!sntp_ && mode_ == Mode::Station && ip) {
         const esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
         sntp_ = esp_netif_sntp_init(&config) == ESP_OK;

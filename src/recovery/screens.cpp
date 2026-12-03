@@ -5,13 +5,16 @@
 #include "openosc/recovery/action.hpp"
 
 namespace openosc {
+namespace {
+constexpr char ConfirmKeys[] = "F2=CANCEL  F3=CONFIRM  MENU=OK";
+}
 void RecoveryScreens::frame(const char* title, const char* footer) {
     screen_.clear();
     screen_.text(8, 10, title, Display::Cyan);
     screen_.rectangle(8, 24, 304, 1, Display::Selected);
     screen_.text(8, 226, footer, Display::Cyan);
 }
-void RecoveryScreens::menu(unsigned selected, uint32_t jedec, uint32_t bytes, const char* status) {
+void RecoveryScreens::menu(unsigned selected, uint32_t jedec, uint32_t bytes, const char* status, bool updateFolderError) {
     frame("OPENOSC RECOVERY", "UP/DOWN  MENU=OK  F4=BACK");
     for (unsigned i = 0; i < RecoveryItemCount; ++i) {
         if (i == selected) screen_.rectangle(8, 32 + i * 18, 304, 16, Display::Selected);
@@ -20,9 +23,12 @@ void RecoveryScreens::menu(unsigned selected, uint32_t jedec, uint32_t bytes, co
     screen_.text(8, 164, "NOR:"); screen_.number(38, 164, jedec, 6, 16);
     screen_.number(92, 164, bytes / (1024 * 1024)); screen_.text(110, 164, "MIB");
     screen_.text(8, 184, status);
-    char images[48];
-    std::snprintf(images, sizeof images, "IMAGES: %s/*.OSC, *.BIN", storage::Layout::Update);
-    screen_.text(8, 204, images);
+    if (updateFolderError) screen_.text(8, 204, "UPDATE FOLDER ERROR. RUN CHECK / REPAIR FAT.", Display::Red);
+    else {
+        char images[48];
+        std::snprintf(images, sizeof images, "IMAGES: %s/*.OSC, *.BIN", storage::Layout::Update);
+        screen_.text(8, 204, images);
+    }
     screen_.present();
 }
 void RecoveryScreens::files(const ImageCatalog& catalog, unsigned selected) {
@@ -40,7 +46,7 @@ void RecoveryScreens::files(const ImageCatalog& catalog, unsigned selected) {
 }
 void RecoveryScreens::confirm(const char* title, const char* detail, bool yes,
                               const ImageHeader* image, bool rawBinary, bool fonts) {
-    frame(title, "F2=CANCEL  F3=CONFIRM  MENU=OK");
+    frame(title, ConfirmKeys);
     screen_.text(8, 40, detail);
     if (image) {
         screen_.text(8, 64, "VERSION:"); screen_.text(62, 64, image->version);
@@ -50,9 +56,30 @@ void RecoveryScreens::confirm(const char* title, const char* detail, bool yes,
                              : fonts ? "APPLICATION AND LANGUAGE FONTS WILL BE REPLACED." : "APPLICATION WILL BE REPLACED.",
                      rawBinary ? Display::Green : Display::White);
     }
-    screen_.rectangle(yes ? 168 : 16, 130, 136, 28, Display::Selected);
-    screen_.text(32, 141, "CANCEL"); screen_.text(184, 141, "CONFIRM");
+    choices(yes, "CANCEL", "CONFIRM");
     screen_.present();
+}
+void RecoveryScreens::deleteUpdate(const char* filename, bool yes) {
+    frame("FIRMWARE INSTALLED", "F2=KEEP  F3=DELETE  MENU=OK");
+    screen_.text(8, 40, "DELETE UPDATE FILE?");
+    screen_.text(8, 64, filename);
+    choices(yes, "KEEP", "DELETE");
+    screen_.present();
+}
+void RecoveryScreens::startApplication(const char* version, bool yes, bool updated, FRESULT deleteResult) {
+    frame(updated ? "UPDATE COMPLETE. START APPLICATION?" : "START APPLICATION?", ConfirmKeys);
+    screen_.text(8, 40, version);
+    if (updated && deleteResult != FR_OK) {
+        char detail[48];
+        std::snprintf(detail, sizeof detail, "CANNOT DELETE UPDATE FILE (FATFS %d)", int(deleteResult));
+        screen_.text(8, 64, detail, Display::Red);
+    }
+    choices(yes, "CANCEL", "CONFIRM");
+    screen_.present();
+}
+void RecoveryScreens::choices(bool yes, const char* noLabel, const char* yesLabel) {
+    screen_.rectangle(yes ? 168 : 16, 130, 136, 28, Display::Selected);
+    screen_.text(32, 141, noLabel); screen_.text(184, 141, yesLabel);
 }
 void RecoveryScreens::message(const char* title, const char* detail) {
     frame(title, "MENU=OK  F4=BACK");

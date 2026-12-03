@@ -176,7 +176,7 @@ and length, or `unfinished`.
 | F1 / F2 | — | Zoom in / out |
 | F3 | Delete the session (asks first) | Show the whole session |
 | F4 | Back to Session log | Back to the list |
-| MODE | The next instrument | The next instrument |
+| MODE | Tap for Scope, hold for the generator | Tap for Scope, hold for the generator |
 
 The trend shows:
 

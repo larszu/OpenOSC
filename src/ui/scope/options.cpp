@@ -20,6 +20,7 @@ bool Options::valid() const {
             c.gainPercent > 6400 || c.width < 1 || c.width > 3 ||
             !std::isfinite(c.heldMillivoltsAtTip) || c.heldMillivoltsAtTip < 0 || unsigned(c.grade) > 2 ||
             (c.gradeColor != ChannelOptions::InheritColor && c.gradeColor >= 16) ||
+            c.densityDuration >= DensityDuration::Count ||
             c.brightness < Brightness::LowestTrace || c.brightness > Brightness::Full)
             return false;
     const auto &c = cursors;

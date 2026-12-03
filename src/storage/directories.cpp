@@ -35,10 +35,11 @@ FRESULT ensureDirectory(const char *directory) {
     }
     return FR_OK;
 }
-FRESULT prepareLayout() {
+FRESULT prepareLayout(DirectorySet directories) {
     // Keep the root directories created by the factory loader so it can reuse them at the next boot.
-    for (const char *directory : Layout::Directories) {
-        const FRESULT result = ensureDirectory(directory);
+    for (const auto &directory : Layout::Directories) {
+        if (directories == DirectorySet::Application && directory.deferred) continue;
+        const FRESULT result = ensureDirectory(directory.path);
         if (result != FR_OK) return result;
     }
     return FR_OK;

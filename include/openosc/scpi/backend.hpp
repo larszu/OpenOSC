@@ -10,8 +10,27 @@
 #include "openosc/decode/settings.hpp"
 #include "openosc/data/performance.hpp"
 #include "openosc/platform/idle_policy.hpp"
+#include "openosc/board/capabilities.hpp"
 
+namespace openosc::scope { struct BodePoint; }
 namespace openosc::scpi {
+struct SpectrumReading {
+    const float *amplitudes = nullptr;
+    uint32_t revision = 0;
+    unsigned channel = 0, bins = 0, averaged = 0, window = 0;
+    double binHz = 0, peakHz = 0, voltsPerCode = 0;
+    bool hasPeak = false;
+};
+struct BodeReading {
+    const scope::BodePoint *results = nullptr;
+    const char *state = "IDLE";
+    unsigned points = 0, measured = 0;
+    uint32_t sweep = 0;
+};
+struct InstrumentFeatures {
+    const char *model = "";
+    board::Capabilities board{};
+};
 // The DMM hold modes as the PC sees them (docs/DMM_AUTO_HOLD.md): the saved settings and the cycle.
 struct MeterHold {
     dmm::HoldSettings settings;
@@ -29,8 +48,21 @@ struct DecodeReport {
     uint32_t revision = 0;
     uint64_t timestampUs = 0;
 };
+// The menus a host reads and sets row by row (GitHub #333, <menu>:CONTrol and the layouts, colours and
+// actions): Analyze and Bode also name their actions (ANALyze:ACTion, BODE:ACTion).
+enum class Menu : uint8_t { Display, Channel1, Channel2, Acquisition, Measurements, Meter, ScopeLayout,
+                            GeneratorLayout, MeterLayout, ScopeColors, Bode, Analyze };
+// One menu row as its panel shows it now. Choice (a toggle too): `value` is the option in force (`options`
+// or above: none of them, `text` says what is), `text` its name. Number: `value`. Info: `text`.
+struct MenuRow {
+    enum class Kind : uint8_t { Choice, Number, Action, Info };
+    Kind kind = Kind::Info;
+    int32_t value = 0;
+    unsigned options = 0;
+    char text[64] = "";
+};
 // The protocol's SCPI name (DECode:PROTocol, DECode:RESult?): OFF, UART, I2C, SPI, LIN, CAN, RS232,
-// RS485, DMX512. CAN is the one decoder of Classical CAN and CAN FD (CANFD is taken for it).
+// RS485, DMX512, ONEWIRE, MODBUS, WS2812, IR, MDIO. CANFD is an alias of CAN.
 const char *decodeProtocolName(decoding::Protocol protocol);
 // Called only by the foreground dispatcher. A frame remains leased until releaseFrame().
 class Backend {
@@ -61,6 +93,7 @@ public:
     virtual bool triggered() const { return false; } // The last frame held its trigger edge (TRIG:STAT? TD).
     virtual const scope::FrameView *frame(bool refresh) = 0;
     virtual void releaseFrame() = 0;
+    virtual bool leased() const { return false; } // A frame is leased now.
     // The session ended (Engine::reset: a new session, a disconnect, a clear): its frame lease and
     // any claim on records it has not read yet go.
     virtual void endSession() { releaseFrame(); }
@@ -150,6 +183,20 @@ public:
     // settings change) and the resolved format (LONG, COMPACT, AMBIGUOUS; INVALID without a record).
     struct FactoryRecordReading { const char *policy = "AUTO", *format = "INVALID"; };
     virtual bool factoryRecordFormat(FactoryRecordReading &) const { return false; }
+    // SYST:CAL (fork, docs/SCPI_DESKTOP.md): the menu's scope calibrations without its confirmation.
+    // calibrate: 0 or the SCPI error (-221 refused now, -222 a gain span outside 40..110 codes).
+    enum class Calibration : uint8_t { None, HardwareZero, SoftwareZero, Gain, Interleave };
+    virtual int calibrate(Calibration, unsigned = 0, unsigned = 0, double = 0) { return -221; }
+    virtual bool calibrationProceed() { return false; } // Gain: the reference is on the tip.
+    virtual bool calibrationSave() { return false; }    // Gain: keep the reviewed result.
+    virtual void calibrationAbort() {}
+    struct CalibrationStatus {
+        const char *kind = "NONE", *state = "IDLE", *result = "NONE";
+        unsigned percent = 0, values = 0;
+        uint32_t run = 0; // Calibrations begun since power-on: a new one changes it.
+        double value[3] = {};
+    };
+    virtual bool calibrationStatus(CalibrationStatus &) { return false; }
     // SYST:RECovery: Recovery's menu. False: refused (shutting down, busy).
     virtual bool recovery() { return false; }
     // SYST:RECovery:INSTall "<name>" (a USB session only, Engine::Transport): Recovery installs and starts
@@ -175,6 +222,21 @@ public:
     // SYST:POW:TIM, SYST:DISP:TIM/DIM: the Settings menu's idle choices, saved as it saves them (0 or the error).
     virtual bool idleSettings(IdleSettings &) const { return false; }
     virtual int setIdle(const IdleSettings &) { return -241; }
+    // SYSTem:SET (GitHub #333): the Settings pages' values by their settings.json paths ("display.battery"),
+    // as the file has them (65, true, "volts"; the engine checked the path's characters). settingRead: the
+    // value in force. settingWrite: `value` (a number, true/false/ON/OFF/1/0, a quoted name) checked as the
+    // file is at power-on and against the menu's choices, then applied as the menu applies it; `capture`:
+    // the change restarts the capture and this session's frame lease went first. settingKeys: from `start`,
+    // a setting's choices or the quoted paths under a path, as fileList pages. 0 or the SCPI error: -224
+    // no such setting or name, -104 not its kind of value, -222 a number not taken, -221 not on this
+    // board, refused now (Bode, calibration, AutoSetup, a file operation) or by the setter itself.
+    virtual int16_t settingRead(const char *, char *out, size_t size) { if (size) *out = 0; return -113; }
+    virtual int16_t settingWrite(const char *, const char *, bool &capture) { capture = false; return -113; }
+    virtual int16_t settingKeys(const char *, uint32_t, char *out, size_t size, uint32_t &count, uint32_t &total) {
+        if (size) *out = 0;
+        count = total = 0;
+        return -113;
+    }
     // MMEMory (paths checked by the engine): 0 or the SCPI error; fileRead 0: gone.
     virtual int fileList(const char *, uint32_t, char *out, size_t size, uint32_t &count, uint32_t &total) { if (size) *out = 0; count = total = 0; return -241; }
     virtual int fileOpen(const char *, uint32_t &) { return -241; }
@@ -182,6 +244,19 @@ public:
     virtual void fileClose() {}
     virtual int fileDelete(const char *) { return -241; }
     virtual scope::CaptureProgress captureProgress() const { return {}; }
+    // Menus (GitHub #333): a row named by its token (DISP:CONT VIEW) read, one of its choices' names
+    // (`total`: how many), or set through the menu's own list and apply path as its keys set it (value
+    // null: an action row). menuAction: ANAL:ACT and BODE:ACT. 0 or the SCPI error: -224 no such row or
+    // action, -221 not shown now or refused (a Bode sweep, a calibration, AutoSetup, a closed Bode
+    // setup), -222 outside the row's values, -109 no value, -108 a value for an action. Without menus -113.
+    virtual int16_t menuRead(Menu, const char *, MenuRow &) { return -113; }
+    virtual int16_t menuOption(Menu, const char *, unsigned, char *text, size_t size, unsigned &total) {
+        if (size) *text = 0;
+        total = 0; return -113;
+    }
+    // capture is true when the writer returned its kept record before a capture change.
+    virtual int16_t menuWrite(Menu, const char *, const int32_t *, bool &capture) { capture = false; return -113; }
+    virtual int16_t menuAction(Menu, const char *, bool &capture) { capture = false; return -113; }
     // DECode: (decoder builds). report: false when the build has no decoder. One CSV export at a time
     // (DECode:DATA?): begin gives its ticket (0: `error` -200 busy, -230 no finished result), measure()
     // its size (1 known, 0 not yet, -1 cancelled), read() its bytes (0 before the end: cancelled), end()
@@ -203,6 +278,10 @@ public:
     virtual void decodeEnd(uint32_t) {}
     virtual int16_t decodeSave() { return -113; }
     virtual const char *decodeSaved() const { return ""; }
+    // The results stay valid during foreground dispatch. The engine copies them before returning.
+    virtual SpectrumReading spectrumReading() const { return {}; }
+    virtual BodeReading bodeReading() const { return {}; }
+    virtual InstrumentFeatures instrumentFeatures() const { return {}; }
     virtual const char *serial() const = 0;
     virtual const char *version() const = 0;
 };

@@ -161,9 +161,10 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
             return false;
         const char *theme = display["theme"];
         if (!std::strcmp(theme, "custom"))
-            candidate.useBuiltinTheme = 0;
+            candidate.theme = Preferences::ThemeMode::Custom;
         else if (!std::strcmp(theme, "builtin"))
-            candidate.useBuiltinTheme = 1;
+            candidate.theme = display["remember_plot"] == true ? Preferences::ThemeMode::Builtin
+                                                               : Preferences::ThemeMode::BuiltinDefaults;
         else
             return false;
     }
@@ -252,7 +253,8 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["display"]["backlight_timeout_s"]=values.idle.backlightSeconds;
     document["display"]["backlight_idle_percent"]=values.idle.dimPercent;
     document["power_off_minutes"]=values.idle.powerOffMinutes;
-    document["display"]["theme"] = values.useBuiltinTheme ? "builtin" : "custom";
+    document["display"]["theme"] = values.useBuiltinTheme() ? "builtin" : "custom";
+    if (values.theme == Preferences::ThemeMode::Builtin) document["display"]["remember_plot"] = true;
     document["display"]["show_fps"] = values.showFps == 1;
     document["display"]["show_sample_rate"] = values.showFps == 2;
     document["display"]["pan_moves_waveform"] = values.panReverse == 1;

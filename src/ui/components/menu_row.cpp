@@ -38,7 +38,13 @@ void MenuRow::update(lv_obj_t *parent, int y, int height, const TextCandidates &
     lv_obj_set_style_pad_hor(root_, Padding, 0);
     lv_obj_set_style_pad_ver(root_, 0, 0);
     const auto *face = Elements::font(14), *smaller = Elements::font(12);
-    const int content = width - 2 * Border - 2 * Padding, top = (height - 2 * Border - TextHeight) / 2;
+    const int content = width - 2 * Border - 2 * Padding, inner = height - 2 * Border;
+    // DOTS lets tall glyphs draw above the line box. A fitting label remains whole.
+    const auto line = [&](lv_obj_t *label, const TextChoice &fit, int x, int w) {
+        TextFit::apply(label, fit, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_pos(label, x, TextFit::capitalsTop(fit.font, inner));
+        lv_obj_set_size(label, std::max(1, w), std::min<int>(TextHeight, lv_font_get_line_height(fit.font)));
+    };
     const bool shown = value && value[0];
     valueWidth_ = shown ? TextFit::width(value, face) : 0;
     // The value column: its usual width where the value fits it, else what the value needs.
@@ -59,20 +65,16 @@ void MenuRow::update(lv_obj_t *parent, int y, int height, const TextCandidates &
         TextDiagnostics::report("MenuRow.name", name, TextPolicy::faces(face, smaller, true), choice, room(column), TextHeight);
     }
     column_ = column;
-    TextFit::apply(name_, choice); // An ellipsis only where the choice ended in one.
     lv_obj_set_style_text_color(name_, lv_color_hex(palette.text), 0);
-    lv_obj_set_pos(name_, 0, top);
-    lv_obj_set_size(name_, std::max(1, room(column) + sample), TextHeight);
+    line(name_, choice, 0, room(column) + sample);
     lv_obj_set_hidden(value_,!shown);
     // The value (a setting): whole in 14, else in 12, never dotted; one the row cannot hold is reported.
     const auto valuePolicy = [&] { auto p = TextPolicy::faces(face, smaller); p.critical = true; return p; }();
     const auto valueFit = shown ? TextFit::choose(TextCandidates::of(value), valuePolicy, column, TextHeight) : TextChoice{"", face};
     if (shown) TextDiagnostics::report("MenuRow.value", TextCandidates::of(value), valuePolicy, valueFit, column, TextHeight);
-    TextFit::apply(value_, valueFit);
     lv_obj_set_style_text_align(value_, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_color(value_, lv_color_hex(selected ? palette.accent : palette.text), 0);
-    lv_obj_set_pos(value_, content - std::max(1, column), top);
-    lv_obj_set_size(value_, std::max(1, column), TextHeight);
+    line(value_, valueFit, content - std::max(1, column), column);
     if (shown) valueWidth_ = std::min(valueFit.width, column);
 }
 void MenuRow::place(lv_obj_t *control, int width, int height) {
@@ -120,7 +122,7 @@ int MenuRow::contentHeight() const {
     return height_ - 2 * lv_obj_get_style_border_width(root_, LV_PART_MAIN) - lv_obj_get_style_pad_top(root_, LV_PART_MAIN) -
            lv_obj_get_style_pad_bottom(root_, LV_PART_MAIN);
 }
-// Samples sit centred in the content box's height (where the texts are centred too), the name's at
+// Samples sit centred in the content box's height (where the texts' capitals are centred too), the name's at
 // its left before the name, the value's Gap before the value text or the slider, whatever its length.
 void MenuRow::nameSwatch(uint32_t rgb) {
     if (!root_) return;

@@ -175,6 +175,14 @@ def load():
     return locales
 
 
+def release_locales(language):
+    """English alone, or English and one language from the registry."""
+    locales = load()
+    if not any(locale.code == language for locale in locales):
+        raise LocaleError(f"unknown release language {language!r}")
+    return [locale for locale in locales if locale.code in ("en", language)]
+
+
 def order(entry, key):
     """The placeholders of an English text in the order format() takes them: its "args", or the only one."""
     return entry.args if entry.args is not None else placeholders(entry.variants["full"], key)
@@ -361,7 +369,10 @@ def render(locales):
             body += ["#if defined(OPENOSC_I18N_PSEUDO)", line, "#endif"]
         else:
             body.append(line)
-    body += ["};", "const unsigned CatalogCount = sizeof Catalogs / sizeof *Catalogs;", "} // namespace openosc::i18n", ""]
+    body += ["};", "const unsigned CatalogCount = sizeof Catalogs / sizeof *Catalogs;",
+             "static_assert(CatalogCount == GeneratedLanguageCount",
+             "#if defined(OPENOSC_I18N_PSEUDO)", "    + 1", "#endif",
+             ");", "} // namespace openosc::i18n", ""]
     return "\n".join(header), "\n".join(body), sizes
 
 

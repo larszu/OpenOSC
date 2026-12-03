@@ -3,6 +3,120 @@
 These commands work over USBTMC and the virtual COM port. The existing
 `WAV:PRE?` and `WAV:DATA?` commands retain their per-channel interface.
 
+## Capabilities
+
+`SYST:CAP?` returns a CSV line of `KEY=value` fields. The fields identify the board
+(`MODEL`), firmware version (`FW`), number of scope inputs (`CHAN`), maximum record
+depth (`REC`), generator driver (`GEN`), DMM count class (`DMM`), and interleave
+mode (`INTL`, `SEL` for selectable CH1 interleave or `AUTO` for timebase-driven
+interleave). `PAR=1` indicates parallel measurements. `UPL=1` and `INST=1`
+indicate firmware upload and installation over USB. Those commands require a USB
+session even when the capability query is sent over Wi-Fi.
+
+`DATA` and `CAL` are semicolon-separated lists. Data kinds include `WAVE`,
+`ENV`, `VIEW`, `MEAS`, `SPEC`, `BODE`, and `DEC`. `CONT`, `MENU`, `LOOKS`,
+and `BODECTL` advertise the menu, action, appearance, and Bode control commands.
+Zero and gain calibration are listed on both models. `INT` is listed on the ZT703S.
+Clients should ignore keys and kinds they do not recognize.
+
+## Menu controls
+
+| Command | Result |
+| --- | --- |
+| `<menu>:CONT? <row>` | A choice replies with `index,"name"`. A number replies with its current integer value. |
+| `<menu>:CONT:OPT? <row>[,<start>]` | One page of choice names as `total,count,"name",...`. The index starts at zero. For another page, add `count` to the previous `start`. |
+| `<menu>:CONT <row>,<value>` | Commits an index or a number using the menu's limits and apply path. |
+| `ANAL:ACT <action>` | Runs `CENTERCHANNELS`, `RESETPAN`, `TRIGGERMIDPOINT`, `ARMSINGLE`, `SAVECSV`, or `SAVERAW`. |
+| `BODE:ACT <action>` | Runs `OPEN`, `RUN`, `STOP`, `SETUP`, `PLOT`, `RESULTS`, `SAVECSV`, or `EXIT`. |
+
+Use `DISP` for the Display menu, `CHAN1` and `CHAN2` for the Channel menu,
+`ACQ` for Acquisition, `MEAS` for Measurements, and `SYST:DMM` for the DMM.
+Bode Setup uses `BODE:CONT`. Layouts and colors use `ANAL:LAY`, `SOUR:LAY`,
+`SYST:DMM:LAY` and `ANAL:COL` in place of `<menu>:CONT` in the commands above.
+
+Unavailable rows in the active SCPI profile and writes blocked by an active
+instrument operation queue `-221`. A menu from an inactive profile queues
+`-113`. For example, `SYST:DMM:CONT? RANGE` requires DMM mode or parallel
+measurements.
+A device that started without a working display refuses menu writes,
+`ANAL:ACT` and `BODE:ACT` with `-221`. Menu queries remain available.
+A capture-changing write gives back the issuing session's waveform lease before
+applying the change. Other sessions retain their own leases.
+
+Before a Bode sweep captures its first point, USBTMC and the current CDC or
+Wireless Module session give back their waveform record leases. An interrupted
+waveform block keeps its announced length and queues `-230`.
+
+### Settings paths
+
+| Command | Result |
+| --- | --- |
+| `SYST:SET? "path"` | The current setting as a JSON number, Boolean, or string. |
+| `SYST:SET "path",value` | Applies one setting using the menu and `settings.json` validation. |
+| `SYST:SET:KEYS? "path"[,start]` | `total,count` followed by the paths under a group or the choices for a setting. Start at zero and advance by `count`. Pass `""` to list all supported paths. |
+
+For example, `SYST:SET "display.brightness",65` adjusts the backlight and
+`SYST:SET:KEYS? "display.language"` lists languages supported by this build.
+
+Changing `display.language` is available from the measurement screen or
+Settings. It returns `-221` while an instrument panel such as Channel is open.
+Changes to capture settings also return `-221` while a field is being edited
+in Channel or Acquisition. In browse mode, the panel uses the new capture
+settings for subsequent edits. Settings queries remain available when a device
+started without a working display, and writes return `-221`.
+
+## FFT and Bode data
+
+| Command | Result |
+| --- | --- |
+| `WAV:SPEC?` | The spectrum shown by the scope's FFT or FFT overlay view. The payload begins with `revision,CHANn,bins,binHz,peakHz,voltsPerCode,window,averaged` and LF, followed by `bins` float32 magnitudes in ADC codes, starting at DC. |
+| `BODE:STAT?` | `state,points,measured,sweep`. States are `IDLE`, `RUN`, `DONE`, `STOPPED`, and `FAILED`. The sweep ID starts at zero and changes when a sweep starts, including sweeps started at the instrument. |
+| `BODE:DATA?` | The same status fields and LF, followed by `measured` rows. Each row contains frequency in Hz, gain in dB, and phase in degrees as float32, then the point flags as uint32. |
+
+Both data queries return IEEE 488.2 definite-length blocks. All numbers after the
+ASCII header are little-endian. The trailing LF is outside the declared block.
+The data queries share the waveform preview and measurement workspace. A busy
+workspace returns `NAN` and queues `-200`. The snapshots remain stable while the
+next acquisition or Bode point is processed and require no waveform record lease.
+
+`WAV:SPEC?` returns `NAN` and queues `-221` until a usable FFT is displayed.
+`CHANn` identifies the physical input. `binHz` is the frequency spacing,
+`peakHz` is `NAN` when no peak was found, and `voltsPerCode` is zero when the
+input has no calibration. The window is `RECT`, `HANN`, `HAMMING`, or
+`BLACKMAN`. `averaged` counts the frames contributing to the displayed power mean,
+up to the selected averaging count. Choose Off, 4, 16 or 64 in **Analyze → Display →
+FFT → FFT averages**, or use `DISP:CONT FFTAVERAGE`. The selected count is stored
+as `plot.fft.averages` in the theme when averaging is on. Changes to the FFT input
+or view restart the mean. Repainting a held frame leaves the count unchanged.
+
+The Bode flags use the same bits as the CSV.
+The gain is valid when `flags & 0x3F7` is zero. Phase additionally requires
+`flags & 0x08` to be zero. Bit `0x400` marks an average with fewer valid records
+than requested.
+
+## Scope calibration
+
+These commands run the procedures from Settings > Device > Scope calibration. The client asks the
+user to prepare the inputs before starting. The instrument shows the regular calibration progress and
+outcome. Use `SYST:CAL:ABOR` to cancel from the client. The gain progress panel also has a Cancel row.
+See [Calibration](https://github.com/bve/OpenOSC/wiki/Calibration).
+
+Start from the oscilloscope measurement screen. A start returns `-221` if a menu or panel is open, a
+`SYST:KEY` press is in progress, or the instrument is calibrating, running Auto Setup or a Bode sweep,
+in USB Remote, shutting down, or entering Recovery. Scope settings are refused during zero or gain
+calibration. `*OPC?` waits for zero and interleave calibration. When gain calibration reaches `WAIT`,
+`REVIEW`, or `RETRY`, `*OPC?` can complete while the instrument waits for the client.
+
+| Command | Result |
+| --- | --- |
+| `SYST:CAL:ZERO HARD\|SOFT` | Hardware zero (both inputs grounded) or software zero (both disconnected). About 15 to 60 s. |
+| `SYST:CAL:GAIN <ch>,<V/div>,<V>` | Gain of one range: channel 1 or 2, the V/div at the input (20 mV to 10 V, the probe not included) and the reference at the probe tip (up to 400 V; units such as `mV` accepted). `-221` without a factory calibration. The span must be 40 to 110 codes (`-222`). It measures the grounded tip first, then waits (`WAIT`). |
+| `SYST:CAL:GAIN:PROC` | `WAIT`: the reference is on the tip, measure it (then `REVIEW` with the proposed gain). `RETRY`: the ground reading was refused, measure the ground again. `-221` in any other step. |
+| `SYST:CAL:GAIN:SAVE` | Keep the reviewed gain (`REVIEW` only, else `-221`). `SYST:CAL:ABOR` drops it. |
+| `SYST:CAL:INT` | ZT703S interleave offset of the clock that runs: CH1 grounded, alone and interleaving, trigger Auto. |
+| `SYST:CAL:ABOR` | Cancels a running calibration; nothing running, or only its restore of the settings left: no effect. |
+| `SYST:CAL:STAT?` | `kind,state,result,percent,run[,a,b,c]` for the last calibration started, also from the menu (`NONE` since power-on). `run` counts the calibrations begun since power-on (also a zero the meter refused itself, which then shows its reason): a client compares it with the value before its start to tell its run from the last one. `kind`: `NONE`, `HZERO`, `SZERO`, `GAIN`, `INT`. `state`: `IDLE`, `RUN`, or for a gain `WAIT`, `REVIEW` and `RETRY`. `result` while running: `RUN`; for zero and gain then `COMPLETE`, `BUSY` (refused: another operation), `CANCELLED`, `INPUT` (the input was not as asked), `UNCALIBRATED`, `TIMEOUT`, `IO`, `HARDWARE`, `RESTORE`, `SHADOWED` (hardware zero in force: software zero refused); for `INT` `MEASURED`, `NOTQUIET`, `RANGE`, `TIMEOUT`, `INTERRUPTED`, `CANCELLED`, `SAVE`, `CLIPPED`. Gain in `REVIEW` or `COMPLETE` adds the proposed gain, the gain in force before and the span in codes; `INT` `MEASURED` or `NOTQUIET` adds the offset and spread in codes and the core clock in MHz. |
+
 ## Waveform transfer
 
 | Command | Result |
@@ -84,8 +198,9 @@ The profile is the one in force when parallel mode turns on. `*IDN?` keeps that 
 (`DS1052` or `XDM1041`), and the unprefixed commands keep following it. A new session on
 the same device gets the same profile. While parallel mode is on, `SYST:MODE` changes only
 the screen and keeps the session. After `SYST:PAR OFF` the profile follows the selected
-measurement again. If that measurement differs from the profile, the session restarts as
-after `SYST:MODE`. On the ZT703S, activating parallel mode from the DMM profile can also
+measurement again. If that measurement differs from the profile, USB reconnects as it does
+after `SYST:MODE`. Wi-Fi and Bluetooth LE SCPI keep their sessions through both commands.
+On the ZT703S, activating parallel mode from the DMM profile can also
 cause USB to re-enumerate as the scope powers up. After reconnecting, check `SYST:PAR?`
 before sending the command again.
 
@@ -233,9 +348,42 @@ The CSV returned by `DEC:DATA?` uses the protocol names `uart`, `rs232`,
 `rs485` and `dmx512`. The first three use the UART event kinds `uart_data`,
 `uart_break` and `uart_fragment`. DMX512 uses `dmx_packet`, `dmx_break` and
 `dmx_fragment` in a v3 file with four more columns; see
-[DECODER_RS485_DMX512.md](DECODER_RS485_DMX512.md). A `DEC:RES?` status of
-`ac_coupled` means an RS-485 or DMX512 source channel was AC coupled and nothing
-was decoded.
+[DECODER_RS485_DMX512.md](DECODER_RS485_DMX512.md).
+
+1-Wire reports `ONEWIRE`, the CSV
+protocol name `onewire` and the event kinds `onewire_transaction` and
+`onewire_fragment`: the ROM command is in `id_hex`, a ROM code's CRC in the
+`crc_*` columns and the presence pulse in `ack`. After Search ROM (`F0`) or
+Alarm Search (`EC`), the data bytes pack the raw search triplets, LSB first.
+
+Modbus RTU reports `MODBUS`, the
+CSV protocol name `modbus` and the event kinds `modbus_frame` and
+`modbus_fragment`: the address is in `id_hex`, the function code and its data
+in `data_hex` and the CRC-16 in the `crc_*` columns.
+
+WS2812 reports `WS2812`, the CSV
+protocol name `ws2812` and the event kinds `ws2812_led` and `ws2812_fragment`:
+the LED number is in `id_hex` (hexadecimal) and green, red and blue in `data_hex`.
+The decoder uses the original WS2812B timings and starts a new cycle at a
+50 µs low pulse. On WS2812B-V5 strips, a low pulse between 50 and 280 µs
+can restart the decoder's LED count while the strip is still shifting data.
+Use at least 20 MS/s to distinguish valid high pulses at any sampling phase.
+
+The IR remote decoder reports `IR`,
+the CSV protocol name `ir` and the event kinds `ir_nec_frame`, `ir_nec_repeat` and
+`ir_fragment`. The full NEC address is in `id_hex`, its width is in `id_bits`,
+and the four bytes as sent are in `data_hex`.
+Capture the idle-high output of an IR receiver module at 10 kS/s or more.
+
+MDIO reports `MDIO`, the CSV
+protocol name `mdio` and the event kinds `mdio_frame` and `mdio_fragment`: the PHY
+address is in `id_hex`, read or write in `rw`, the data word in `data_hex`, and for a
+read `ack` or `no_response` in `ack`. `DEC:UART:SOUR` chooses MDC's channel.
+MDIO uses the other channel. Frames carry `?` until the decoder sees a full
+32-bit preamble. Clause 45 fields are displayed by position.
+
+A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
+DMX512 or Modbus RTU is AC coupled.
 
 ## Protocol decoder setup
 
@@ -248,7 +396,7 @@ was being edited on the instrument at that moment, the edit is discarded.
 
 | Command | Result |
 | --- | --- |
-| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485` and `DMX512`. |
+| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`. |
 | `DEC:PROT OFF` | Switch the decoder off. The protocol and all of its settings are kept. |
 | `DEC:STAT ON\|OFF` | Switch the decoder on with the protocol it last used, or off. `1` and `0` also work. |
 | `DEC:STAT?` | `1` while the decoder is on, `0` while it is off. |
@@ -269,17 +417,17 @@ and keywords are case-insensitive, in their short or long form.
 
 | Command | Range | Default | Used by |
 | --- | --- | --- | --- |
-| `DEC:UART:BAUD <n>` | 50 to 20000000 baud | 115200 | UART, RS-232, RS-485 |
+| `DEC:UART:BAUD <n>` | 50 to 20000000 baud | 115200 | UART, RS-232, RS-485, Modbus RTU |
 | `DEC:UART:BITS <n>` | 5 to 9 data bits | 8 | UART, RS-232, RS-485 |
-| `DEC:UART:PAR NONE\|EVEN\|ODD\|MARK\|SPAC` | | `NONE` | UART, RS-232, RS-485 |
-| `DEC:UART:STOP 1\|1.5\|2` | stop bits | `1` | UART, RS-232, RS-485 |
+| `DEC:UART:PAR NONE\|EVEN\|ODD\|MARK\|SPAC` | | `NONE` | UART, RS-232, RS-485, Modbus RTU |
+| `DEC:UART:STOP 1\|1.5\|2` | stop bits | `1` | UART, RS-232, RS-485, Modbus RTU |
 | `DEC:UART:BITO LSBF\|MSBF` | bit order | `LSBF` | UART, RS-232, RS-485 |
 | `DEC:UART:POL NORM\|INV` | idle high, idle low | `NORM` | UART |
-| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, RS-485 and DMX512 receiver mode |
+| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel) |
 | `DEC:RS232:THR <V>` | −25 to 25 V | 0 V | RS-232 |
-| `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512 |
-| `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512 |
-| `DEC:RS485:THR <V>` | −400 to 400 V on CH1 − CH2 | 0 V | RS-485, DMX512 |
+| `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512, Modbus RTU |
+| `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512, Modbus RTU |
+| `DEC:RS485:THR <V>` | −400 to 400 V on CH1 − CH2 | 0 V | RS-485, DMX512, Modbus RTU |
 | `DEC:I2C:SDA CHAN1\|CHAN2` | SDA channel, with SCL on the other channel | `CHAN1` | I2C |
 | `DEC:SPI:SCLK CHAN1\|CHAN2` | clock channel, with data on the other channel | `CHAN2` | SPI |
 | `DEC:SPI:MODE <n>` | 0 to 3 | 0 | SPI |

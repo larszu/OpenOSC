@@ -159,10 +159,19 @@ void Engine::idle(uint32_t now) {
     else backend_.releaseFrame();
     preambleChannels_ = 0;
 }
+void Engine::yieldFrame() {
+    if (!backend_.leased()) return;
+    backend_.releaseFrame();
+    preambleChannels_ = 0;
+}
 void Engine::poll(uint32_t now) {
     now_ = now;
     followParallel();
-    if (profileKnown_ && profile_ != meterProfile()) { reset(); closeFile(); return; }
+    // USB re-enumerates for the new identity. The wireless stream stays open and must still
+    // complete any reply already started and dispatch commands queued behind the mode change.
+    if (transport_ != Transport::Companion && profileKnown_ && profile_ != meterProfile()) {
+        reset(); closeFile(); return;
+    }
     profile_ = meterProfile(); profileKnown_ = true;
     // A stop the generator made by itself (DAC underrun, a setting above the clock's limit): -240 once
     // when the count moved (at most one a poll, never repeated for a stop already reported).
@@ -238,13 +247,15 @@ void Engine::dispatch(const Command &c) {
     usbtrace::mark(usbtrace::Tag::Command, head);
     if (c.error) { error(c.error, c.query); return; }
     if (c.block) { if (!uploadCommand(c)) arbitraryCommand(c); return; } // Only MMEM:UPL:DATA and SOUR:ARB:DATA take a block (blockBegin).
+    if (settingsCommand(c)) return; // The path is an argument to both the query and the write.
     const bool queryArgument = Header::matches(c.header, "WAVeform:MEASure") || Header::matches(c.header, "WAVeform:ENVelope") ||
                                Header::matches(c.header, "WAVeform:VIEW") ||
                                Header::matches(c.header, "MMEMory:CATalog") ||
                                Header::matches(c.header, "MMEMory:DATA") ||
                                Header::matches(c.header, "DECode:LIN:LENGth");
-    if (c.query && *c.argument && !queryArgument) { error(-108,true); return; }
-    if (common(c) || systemCommand(c) || uploadCommand(c) || generatorCommand(c) || decodeCommand(c)) return;
+    if (c.query && *c.argument && !queryArgument && !menuQuery(c.header)) { error(-108,true); return; }
+    if (common(c) || systemCommand(c) || uploadCommand(c) || generatorCommand(c) || decodeCommand(c) ||
+        analysisDataCommand(c) || menuCommand(c)) return;
     if (meterPrefixed(c)) return;
     if (!parallelLatched_) {
         if (backend_.multimeter() ? meterCommand(c) : scopeStateCommand(c) || scopeCommand(c)) return;

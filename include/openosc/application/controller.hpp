@@ -58,7 +58,8 @@
 namespace openosc {
 class InstrumentBackend;
 class InstrumentUsb;
-namespace scpi { class Engine; }
+namespace scpi { class Engine; enum class Menu : uint8_t; }
+struct MenuRequest;
 class ApplicationController {
 public:
     ApplicationController(LvglDisplay &display, NorFlash &nor, Filesystem &fs, PreferencesFile &preferences,
@@ -310,11 +311,11 @@ private:
     // A Scale arrow during Auto Setup cancels it; its step (autoStep_) is applied once, after the
     // restore succeeds (at once, or when serviceAuto completes a deferred one).
     void finishAutoStep(uint32_t now);
-    bool centerTrigger(uint32_t now);
+    bool centerTrigger(uint32_t now, const MenuRequest *remote = nullptr);
     void moveCursor(uint32_t keys, uint32_t now, bool fine);
     // The level at 50 % of the newest record's channel; with `pretrigger` (F3 held, issue #123) also the
     // pretrigger at 50 %, set even when no record gives a midpoint.
-    bool triggerMidpoint(uint32_t now, bool pretrigger = false);
+    bool triggerMidpoint(uint32_t now, bool pretrigger = false, const MenuRequest *remote = nullptr);
     // The Trigger card's Left/Right (issue #123): the next captures' pretrigger.
     void movePretrigger(uint32_t arrows, uint32_t now, bool fine);
     scope::TriggerLevel::Bounds triggerBounds(const ScopeRequest &request);
@@ -327,7 +328,7 @@ private:
     // The Trigger panel's Level row marks a level at either end of its range: the panel can cover
     // the plot and its draft is not applied before MENU. True when that mark changed.
     bool markTriggerEditor();
-    bool centerChannels(uint32_t now); // Analyze -> Center channels, and the F2 hold's Home view.
+    bool centerChannels(uint32_t now, const MenuRequest *remote = nullptr); // Analyze and the F2 hold's Home view.
     bool applyGenerator(const generator::Settings &settings, uint32_t now);
     // A staged Arbitrary waveform taken (SOUR:ARB:DATA, the CSV loader: docs/AWG.md): true when it is the
     // loaded one now (playing at once while Arbitrary is on), false when the stage was lost or the
@@ -349,7 +350,7 @@ private:
     void frequencyKeys(uint32_t keys, uint32_t now);
     void meterPanelKeys(uint32_t keys, uint32_t now);
     void notifyJunctionWindow(uint32_t now);
-    void meterChanged(unsigned row, uint32_t now); // The DMM panel's changed row, taken at once (that row only).
+    bool meterChanged(unsigned row, uint32_t now); // The DMM panel's changed row, taken at once (that row only); false: refused (said).
     ui::MeterProperties meterProperties() const;
     void meterAppearanceKeys(uint32_t keys, uint32_t now);
     // Measurement > Hold: each committed field saved and applied at once (a running cycle ends, none
@@ -408,7 +409,10 @@ private:
     template<class Block> bool layoutKeys(uint32_t keys, ui::ArrangementProperties<Block> &editor, BlockOrder<Block> &field, uint32_t now);
     void openMeterLayout();
     void applyLooks();  // The saved block orders and Scope colours to the view.
-    void buildView();   // The view rebuilt over the theme in force, with applyLooks.
+    const Theme &activeTheme() const;
+    void buildView(const plot::Options *plot = nullptr);
+    void rebuildView(); // Changes of look or language keep the live plot settings.
+    void useBuiltinTheme(uint32_t now);
     void refreshMeterPanel();
     void analyzeKeys(uint32_t keys, uint32_t now);
     // The protocol decoder (docs/SCOPE_PROTOCOL_DECODERS_PLAN.md; decoder_keys.cpp). Its job and
@@ -472,6 +476,43 @@ private:
     void queuePlotSave(uint32_t now);
     enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion };
     Panel panel_ = Panel::None;
+    // Menus over SCPI (GitHub #333, remote/menus.cpp): a host reads a menu's row by its token and sets it
+    // through the panel's own list and apply path (MenuRows), and runs Analyze's and the Bode panel's
+    // actions. Writes are refused (-221) where the keys could not make them: a Bode sweep or its panel, a
+    // calibration, AutoSetup, a shutdown. A changed menu's open panel ends its edit and shows what was taken.
+    friend class RemoteMenuProbe; // Native tests drive them directly.
+    int16_t remoteMenu(scpi::Menu menu, const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteAction(scpi::Menu menu, const char *name, const MenuRequest &request, uint32_t now);
+    // SYST:SET (remote/settings.cpp): a Settings page's value by its settings.json path, as a committed row.
+    int16_t remoteSetting(const char *path, const char *value, const MenuRequest &request, uint32_t now);
+    bool remoteBusy() const;
+    int16_t remoteDisplay(const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteScopeEditor(scpi::Menu menu, const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteMeasurements(const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteMeter(const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteMeterLog(const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteMeterLook(const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteMeterLayout(const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteColors(const char *name, const MenuRequest &request, uint32_t now);
+    template<class Block> int16_t remoteLayout(const char *name, const char *prefix, const MenuRequest &request, TextId title,
+                                               BlockOrder<Block> &field, ui::ArrangementProperties<Block> &panel, Panel shown, uint32_t now);
+    // BODE:CONT and BODE:ACT (bode.cpp): the setup's rows while its panel is open and no sweep runs, and
+    // the panel's actions as its keys run them.
+    int16_t remoteBodeSetup(const char *name, const MenuRequest &request, uint32_t now);
+    int16_t remoteBodeAction(const char *name, const MenuRequest &request, uint32_t now);
+    void cancelPanelEdit(Panel panel, ui::PropertyList &list); // A host's write to the open panel's menu: its edit ends first.
+    // The panels' commit paths, shared by their keys and the host.
+    bool applyScopeEditor(const ui::ScopeEditor &editor, uint32_t now, const MenuRequest *remote = nullptr); // False: refused (said).
+    bool analyzeAction(unsigned row, uint32_t now, const MenuRequest *remote = nullptr);
+    void applyMeasurements(const scope::ReadoutSelection &selection, uint32_t now);
+    void applyScopeColors(const ScopeAppearance &appearance, uint32_t now);
+    void applyMeterAppearance(const ui::MeterAppearanceProperties &editor, uint32_t now);
+    void applyMeterLog(const dmm::LogSettings &settings, uint32_t now);
+    ui::MeterAppearanceProperties meterAppearance() const; // Appearance's list over the look in force, on the element it edits.
+    template<class Block> void keepLayout(const BlockOrder<Block> &order, BlockOrder<Block> &field, uint32_t now) {
+        if (order == field) return;
+        field = order; changed(now); applyLooks(); // Saved, and only the screen restyled.
+    }
     // Every property panel and Settings: one navigator (only one is open at a time).
     ui::PropertyNavigator navigator_;
     void openPanel(Panel panel, const ui::PropertyList &list, unsigned row = 0);
@@ -495,7 +536,7 @@ private:
     void triggerModeStep(uint32_t now); // A short F3 on the Trigger card: Auto, Normal, Single (held: staged).
     // DISPLAY's committed field (row Count) or its Reference/Clear action row, with every draft;
     // refused, the drafts return to the view in force.
-    bool applyDisplay(unsigned row, uint32_t now);
+    bool applyDisplay(unsigned row, uint32_t now, const MenuRequest *remote = nullptr);
     // What a Settings choice changed; runModeChosen: the Run mode row itself was committed (RunModeChoice).
     void applySettings(const Preferences &chosen, uint32_t now, bool runModeChosen = false);
     ui::TriggerEditor triggerEditor_;

@@ -1,6 +1,7 @@
 #include "openosc/companion/uart.hpp"
 #if defined(__arm__)
 #include "openosc/companion/uart_samples.hpp"
+#include "openosc/platform/board.hpp"
 #include "openosc/platform/interrupts.hpp"
 #include "openosc/settings/json_workspace.hpp"
 #include "stm32h7xx_hal.h"
@@ -146,6 +147,7 @@ void Uart::close() {
 
 void Uart::wake(bool high) {
     GPIOA->BSRR = high ? Tx : TxReset;
+    if (wakeHigh_ != high) wakeChangedAt_ = Board::milliseconds();
     wakeHigh_ = high;
 }
 

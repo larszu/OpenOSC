@@ -11,8 +11,12 @@ struct SpectrumOptions {
     // Keep the option bytes aligned as before inside the plot settings.
     bool removeDc : 1;
     bool fullRate : 1;
+    // FFT averages (GitHub #335): 1 (Off), 4, 16 or 64 frames in the shown running power mean.
+    uint8_t averages=1;
     constexpr SpectrumOptions() : removeDc(true), fullRate(false) {}
-    bool valid() const { return unsigned(window)<4 && unsigned(scale)<2 && channel<2; }
+    static constexpr bool validAverages(unsigned n) { return n==1 || n==4 || n==16 || n==64; }
+    bool valid() const { return unsigned(window)<4 && unsigned(scale)<2 && channel<2 && validAverages(averages); }
+    // What one frame's transform depends on: averages only weigh successive transforms.
     bool same(const SpectrumOptions &b) const {
         return window==b.window && scale==b.scale && channel==b.channel && removeDc==b.removeDc && fullRate==b.fullRate;
     }
@@ -23,21 +27,26 @@ struct SpectrumResult {
     float peakCodes=0,maximum=0;
     bool valid=false,hasPeak=false;
     uint32_t first=0; // First analyzed point in the record's chronological order.
+    unsigned averaged=0; // Frames in the shown power mean (1 with FFT averages Off).
 };
 struct SpectrumStorage {
     // Exactly 2048 points: the one CMSIS-DSP real FFT length whose tables are linked.
     static constexpr unsigned Capacity=2048, MinimumCount=Capacity;
-    // real: the windowed input (the FFT works in place on it); imaginary: the packed FFT output.
+    // real: the windowed input (the FFT works in place on it), then this frame's magnitudes while they
+    // join the mean; imaginary: the packed FFT output; amplitude: the shown magnitudes (their power mean).
     float real[Capacity],imaginary[Capacity],weights[Capacity],amplitude[Capacity/2+1];
     SpectrumResult result;
     unsigned windowCount=0;
     SpectrumWindow cachedWindow=SpectrumWindow::Rectangular;
     float weightSum=0;
     float windowBins[3][2]{}; // The window's transform at bins 0..2 (re, im): an offset's share of them.
+    float lobe[2]{}; // Bins 1, 2 without the offset's share (SpectrumPeak::lobe), averaged as amplitude.
 };
 class Spectrum {
 public:
-    static bool calculate(SpectrumStorage &,const FrameView &,const SpectrumOptions &);
+    // continuing: the frame follows the shown result's in the same context, so it joins its mean
+    // (options.averages); otherwise the mean restarts with it.
+    static bool calculate(SpectrumStorage &,const FrameView &,const SpectrumOptions &,bool continuing=false);
 private:
     static void window(SpectrumStorage &,unsigned,SpectrumWindow);
     static bool transform(SpectrumStorage &,unsigned);

@@ -28,8 +28,8 @@ void RecoveryScreens::fatRepairConfirm(const fat::Report& r, bool yes) {
     screen_.present();
 }
 void RecoveryScreens::fatMirrorConfirm(const fat::Report& r, bool yes) {
-    confirm("RESTORE FAT COPY?", "ERASED FAT SECTORS WILL BE REWRITTEN.", yes);
-    screen_.text(8, 64, "ERASED FAT SECTORS:"); screen_.number(128, 64, r.erasedFatSectors);
+    confirm("RESTORE FAT COPY?", "DAMAGED FAT SECTORS WILL BE REWRITTEN.", yes);
+    screen_.text(8, 64, "SECTORS WITH ERASED PAGES:"); screen_.number(176, 64, r.erasedFatSectors);
     screen_.text(8, 84, "EACH IS COPIED FROM THE INTACT FAT COPY.");
     screen_.text(8, 104, "KEEP POWER ON UNTIL COMPLETE.", Display::Red);
     screen_.present();

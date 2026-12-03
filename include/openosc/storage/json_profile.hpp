@@ -14,7 +14,8 @@ public:
     // storage error in what the content refers to (the theme's icons).
     enum class Verdict { Valid, Invalid, StorageError };
     // parse(json, bytes) -> bool (valid) or Verdict; archived: an invalid file was set aside.
-    template <class Parse> static Load load(const char *path, const char *previous, char *json, size_t capacity, bool &archived, Parse parse) {
+    template <class Parse> static Load load(const char *path, const char *previous, char *json, size_t capacity, bool &archived,
+                                           Parse parse, bool repair = true) {
         const char *paths[] = {path, previous};
         bool invalid[2] = {false, false};
         archived = false;
@@ -29,7 +30,7 @@ public:
             if (verdict == Verdict::Valid) valid = i; else invalid[i] = true;
         }
         for (unsigned i = 0; i < 2; ++i) {
-            if (!invalid[i]) continue;
+            if (!repair || !invalid[i]) continue;
             if (!JsonFiles::archiveBad(paths[i])) return Load::ArchiveError;
             archived = true;
         }

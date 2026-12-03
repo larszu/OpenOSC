@@ -3,8 +3,9 @@
 #include "openosc/ui/scope/plot_frame.hpp"
 
 namespace openosc {
-Theme Theme::defaults(LayoutPreset preset) {
-    Theme theme;
+namespace {
+constexpr Theme makeTheme(LayoutPreset preset) {
+    Theme theme{};
     theme.layout = preset;
     for (unsigned mode = 0; mode < InstrumentModeCount; ++mode) {
         auto* e = theme.elements[mode];
@@ -66,4 +67,8 @@ Theme Theme::defaults(LayoutPreset preset) {
     theme.plot.interpolation = plot::Interpolation::Sinc;
     return theme;
 }
+constexpr auto Builtin = makeTheme(LayoutPreset::Cards);
+}
+Theme Theme::defaults(LayoutPreset preset) { return makeTheme(preset); }
+const Theme &Theme::builtin() { return Builtin; }
 }

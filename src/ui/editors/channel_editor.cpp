@@ -16,8 +16,10 @@ PropertyKind ChannelEditor::kind(unsigned row) const {
 }
 TextId ChannelEditor::nameId(unsigned row) const {
     static constexpr TextId names[] = {TextId::Channel, TextId::Enabled, TextId::Coupling, TextId::Probe, TextId::ScalePerDivision,
-                                       TextId::AnalogZero, TextId::Invert, TextId::TraceBrightness, TextId::Density, TextId::DensityColor};
-    return row < Fields ? names[row] : TextId::Count;
+                                       TextId::AnalogZero, TextId::Invert, TextId::TraceBrightness, TextId::Density};
+    if (row == DensityDetail)
+        return plot_.channels[channel_].grade == plot::Grade::Colors ? TextId::DensityDuration : TextId::DensityColor;
+    return row < DensityDetail ? names[row] : TextId::Count;
 }
 unsigned ChannelEditor::options(unsigned row) const {
     switch (row) {
@@ -26,7 +28,9 @@ unsigned ChannelEditor::options(unsigned row) const {
     case Scale: return scope::VoltageRanges::Count;
     case TraceBrightness: return plot::Brightness::choices(plot::Brightness::LowestTrace);
     case Density: return 3;
-    case DensityColor: return 1 + ColorCatalog::Swatches; // The channel's own, then the named colours.
+    case DensityDetail:
+        if (plot_.channels[channel_].grade == plot::Grade::Colors) return plot::DensityDuration::Count;
+        return plot_.channels[channel_].grade == plot::Grade::Mono ? 1 + ColorCatalog::Swatches : 0;
     default: return 0;
     }
 }
@@ -44,8 +48,10 @@ unsigned ChannelEditor::option(unsigned row) const {
     case Invert: return plot_.channels[channel_].invert;
     case TraceBrightness: return plot::Brightness::choice(plot_.channels[channel_].brightness, plot::Brightness::LowestTrace);
     case Density: return unsigned(plot_.channels[channel_].grade);
-    case DensityColor: {
-        const uint8_t color = plot_.channels[channel_].gradeColor;
+    case DensityDetail: {
+        const auto &channel = plot_.channels[channel_];
+        if (channel.grade == plot::Grade::Colors) return channel.densityDuration;
+        const uint8_t color = channel.gradeColor;
         return color == plot::ChannelOptions::InheritColor ? 0 : 1U + color;
     }
     default: return 0;
@@ -71,14 +77,24 @@ void ChannelEditor::optionName(unsigned row, unsigned index, char *output, size_
         i18n::copy(output, capacity, grades[index % 3]);
         break;
     }
-    case DensityColor:
-        i18n::copy(output, capacity, index ? ColorCatalog::swatch(index - 1).name : TextId::Channel);
+    case DensityDetail:
+        if (plot_.channels[channel_].grade == plot::Grade::Colors) {
+            if (index >= plot::DensityDuration::Count) {
+                PropertyList::optionName(row, index, output, capacity);
+                break;
+            }
+            const unsigned tenths = plot::DensityDuration::Tenths[index];
+            if (!tenths) i18n::copy(output, capacity, TextId::Auto);
+            else if (tenths < 10) std::snprintf(output, capacity, "0.%u s", tenths);
+            else std::snprintf(output, capacity, "%u s", tenths / 10);
+        } else i18n::copy(output, capacity, index ? ColorCatalog::swatch(index - 1).name : TextId::Channel);
         break;
     default: PropertyList::optionName(row, index, output, capacity); break;
     }
 }
 bool ChannelEditor::optionSwatch(unsigned row, unsigned option, uint32_t &rgb) const {
-    if (row != DensityColor || !option || option > ColorCatalog::Swatches) return false;
+    if (row != DensityDetail || plot_.channels[channel_].grade != plot::Grade::Mono ||
+        !option || option > ColorCatalog::Swatches) return false;
     rgb = ColorCatalog::swatch(option - 1).rgb;
     return true;
 }
@@ -110,8 +126,10 @@ bool ChannelEditor::choose(unsigned row, unsigned index) {
     if (row == Scale) { request_.frontend.range[channel_] = index; return true; }
     if (row == TraceBrightness) { plot_.channels[channel_].brightness = plot::Brightness::percent(index, plot::Brightness::LowestTrace); return true; }
     if (row == Density) { plot_.channels[channel_].grade = plot::Grade(index); return true; }
-    if (row == DensityColor) {
-        plot_.channels[channel_].gradeColor = index ? uint8_t(index - 1) : plot::ChannelOptions::InheritColor;
+    if (row == DensityDetail) {
+        auto &channel = plot_.channels[channel_];
+        if (channel.grade == plot::Grade::Colors) channel.densityDuration = uint8_t(index);
+        else channel.gradeColor = index ? uint8_t(index - 1) : plot::ChannelOptions::InheritColor;
         return true;
     }
     return PropertyList::choose(row, index);

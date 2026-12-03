@@ -25,12 +25,14 @@ public:
     // crossings. Each fresh record draws one gate (3..15, gate g with probability 2^-(g-2)): every
     // pixel it crosses below the gate steps up by one. So a path every record crosses climbs one
     // level each time its count doubles, and a path crossed one record in 64 stays six levels lower.
-    // History (ms): each whole half of it between fresh records lowers every level by one (halves
-    // every count): a single crossing stays half to all of the history. Infinite: never lowered with
+    // Each half of the history lowers every level by one (halves every count). A single crossing
+    // stays for half to all of the history. Infinite: never lowered with
     // time; a plane whose peak reaches 15 has every level above 2 lowered by one at the next record
     // (ratios kept, nothing once seen lost).
-    void densityRecord(uint32_t now, uint16_t history); // A fresh live record, before its spans.
-    void delayDensity(uint32_t ms) { densityAt_ += ms; } // Time in HOLD ages nothing.
+    bool advanceDensity(unsigned channel, uint32_t now, uint16_t history);
+    void densityRecord(uint32_t now, uint16_t history1, uint16_t history2); // Before a fresh live record's spans.
+    void restartDensityClock(unsigned channel) { densityClock_ &= uint8_t(~(1U << channel)); }
+    void delayDensity(uint32_t ms) { for (auto &at : densityAt_) at += ms; } // Time in HOLD ages nothing.
     void clearDensity(); // Every graded plane: a new trigger definition.
     unsigned peak(unsigned channel) const { return channel<2 ? peak_[channel] : 0; } // A plane's highest level.
     unsigned gate() const { return gate_; } // The current record's.
@@ -66,8 +68,8 @@ private:
     uint16_t duration_=0;
     uint8_t activeChannels_=0;
     uint8_t graded_=0;
-    uint32_t densityAt_=0, random_=0x2545f491U;
-    bool densityClock_=false; // densityAt_ set: a record since the planes were cleared.
+    uint32_t densityAt_[2]{}, random_=0x2545f491U;
+    uint8_t densityClock_=0; // A bit per channel whose density clock has started.
     uint8_t gate_=FirstLevel+1, peak_[2]{};
 };
 } // namespace openosc::plot

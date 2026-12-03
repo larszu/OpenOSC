@@ -1,5 +1,6 @@
 #include "openosc/platform/board.hpp"
 #include "openosc/platform/clocks.hpp"
+#include "openosc/platform/control_latch.hpp"
 #include "openosc/platform/input.hpp"
 #include "openosc/platform/dma_memory.hpp"
 #include "openosc/platform/watchdog.hpp"
@@ -37,6 +38,8 @@ bool Board::initialize(bool keepBootDisplay) {
             *reinterpret_cast<volatile uint32_t*>(base + 0x10 + stream * 0x18) &= ~1U;
     }
     TIM1->CR1 &= ~TIM_CR1_CEN; TIM3->CR1 &= ~TIM_CR1_CEN; TIM14->CR1 &= ~TIM_CR1_CEN;
+    // Take over power in both images before clock, display and storage initialization.
+    ControlLatch::holdPowerAtBoot();
 #ifdef OPENOSC_APPLICATION
     // The output-enable state is never restored across reset.
     // The ZT706S uses PA6 for something else (the power key); its generator is a USART3 module.

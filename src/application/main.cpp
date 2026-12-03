@@ -50,7 +50,7 @@ int main() {
     const bool diskReady = norReady && disk.initialize();
     BootTiming::mark(BootTiming::Disk);
     if (diskReady) {
-        fs.mountPrepared([] { BootTiming::mark(BootTiming::Fat); });
+        fs.mountPrepared(storage::DirectorySet::Application, [] { BootTiming::mark(BootTiming::Fat); });
     }
     boot_diagnostics.flashStatus = fs.result();
     BootTiming::mark(BootTiming::Mounted);

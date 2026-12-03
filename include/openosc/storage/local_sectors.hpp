@@ -3,7 +3,7 @@
 #include "openosc/storage/sector_device.hpp"
 
 namespace openosc {
-class LocalSectors final : public SectorDevice {
+class LocalSectors : public SectorDevice {
 public:
     explicit LocalSectors(BlockDevice& disk) : disk_(disk) {}
     uint32_t sectorSize() const override { return disk_.sectorSize(); }

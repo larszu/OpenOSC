@@ -200,13 +200,8 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     const DmmSessionRecorder &meterSession() const { return session_; }
     DmmSessionRecorder &meterSession() { return session_; }
     uint32_t scopeCaptures() const { return capture_.completed(); }
-    bool companionWindow(bool stopping) {
-        if (capture_.state() != scope::FrameMailbox::State::Capturing) return true;
-        if (stopping) return stopCapture(false);
-        const auto &metadata = capture_.metadata();
-        return !holdPending_ && !internalCapture() &&
-               !fastTransfers(metadata.samplesPerSecond.value(), scope::pointsPerWord(metadata.layout));
-    }
+    // The Wireless Module's turn on the bus (Link::poll): true when no fast capture runs now.
+    bool companionWindow(bool stopping, bool starved);
     // The newest frame a reader is given (acquireScope's rule): finite records and Roll snapshots
     // alike, once serviceScopeFrames accepted them (Auto, an edge, forced). Takes no lease.
     uint32_t scopeFrameSequence() const { return acceptedSequence_; }
@@ -232,6 +227,16 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     bool acceptGain() { return gainRunning() && gain_.accept(); }
     bool gainRunning() const { return zeroBusy() && &zeroOperation_.calibration()==&gain_; }
     const calibration::GainCalibration &gainCalibration() const { return gain_; }
+    // The gain waits for the user (reference, review, retry): not an operation *OPC? waits for.
+    bool gainAwaitsUser() const { return gainRunning() && gain_.waiting(); }
+    // The zero or gain asked for last, also when refused (its result is then the refusal's).
+    const calibration::ZeroProcedure *zeroRequested() const { return zeroRequested_; }
+    bool isHardwareZero(const calibration::ZeroProcedure *p) const { return p==&hardwareZero_; }
+    bool isGain(const calibration::ZeroProcedure *p) const { return p==&gain_; }
+    // The calibration begun last (SYST:CAL:STAT?): a zero or gain (zeroOperation) or the interleave offset.
+    enum class LastCalibration : uint8_t { None, Zero, Interleave };
+    LastCalibration lastCalibration() const { return lastCalibration_; }
+    uint32_t calibrationRuns() const { return calibrationRuns_; } // Begun, or refused by the zero itself.
     calibration::GainFile &gainFile() { return gainFile_; }
     // The user gain off (its values stay in the file); refused when the file was not read.
     bool factoryGain();
@@ -542,6 +547,9 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     scope::InterleaveMode interleaveMode_ = factoryInterleave() ? scope::InterleaveMode::Auto : scope::InterleaveMode::Off;
     calibration::InterleaveOffsetMeasurement interleaveMeasure_;
     bool interleaveRestart_ = false;
+    LastCalibration lastCalibration_ = LastCalibration::None;
+    uint32_t calibrationRuns_ = 0;
+    const calibration::ZeroProcedure *zeroRequested_ = nullptr;
     uint32_t interleaveGeneration_ = 0; // The front-end offsets' generation a running measurement began under.
     void serviceInterleaveOffset(uint32_t now);
     void finishInterleaveOffset();

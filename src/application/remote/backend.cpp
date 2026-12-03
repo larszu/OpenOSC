@@ -5,6 +5,11 @@
 #include <cstring>
 #include <strings.h>
 #include "openosc/application/controller.hpp"
+#include "openosc/i18n/text.hpp"
+#include "openosc/ui/settings/calibration_rows.hpp"
+#include "openosc/acquisition/ranges.hpp"
+#include "openosc/calibration/gain_calibration.hpp"
+#include <cmath>
 #include "openosc/platform/board.hpp"
 #include "openosc/platform/input_service.hpp"
 #include "openosc/platform/clocks.hpp"
@@ -179,8 +184,9 @@ bool InstrumentBackend::screen(MeasurementMode mode) {
 // complete between the function's confirmation and the range command it still triggers.
 bool InstrumentBackend::pressKey(uint32_t key, uint32_t ms) { return InputService::inject(key, ms); }
 bool InstrumentBackend::busy() const {
-    return application_.data_.dmmBusy() || application_.meterRestorePending() || application_.data_.zeroBusy() || application_.autoBusy() ||
-           InputService::injecting();
+    const auto &data = application_.data_;
+    return data.dmmBusy() || application_.meterRestorePending() || (data.zeroBusy() && !data.gainAwaitsUser()) ||
+           data.interleaveMeasurement().active() || application_.autoBusy() || InputService::injecting();
 }
 uint32_t InstrumentBackend::operationTimeoutMs() const {
     if (application_.autoBusy()) return 602000;
@@ -416,7 +422,110 @@ bool InstrumentBackend::factoryRecordFormat(FactoryRecordReading &f) const {
     f.format = record.valid() ? factoryRecordName(record.format()) : "INVALID";
     return true;
 }
+// SYST:CAL: the menu's starts without their confirmation, from the measurement view only.
+int InstrumentBackend::calibrate(Calibration kind, unsigned channel, unsigned range, double referenceVolts) {
+    auto &a = application_;
+    using Panel = ApplicationController::Panel;
+    const uint32_t now = Board::milliseconds();
+    if (a.recoveryPending_ || a.shutdown_ != ShutdownAction::None || a.shutdownSequence_.active() ||
+        !a.uiReady_ || a.state_.mode != MeasurementMode::Oscilloscope || !a.data_.scopeEnabled() ||
+        a.remote_ || a.bodeOwns() || a.autoBusy() ||
+        a.data_.zeroBusy() || a.data_.interleaveMeasurement().active() || a.confirmationHandler_ ||
+        a.panel_ != Panel::None || a.state_.settingsOpen || InputService::injecting()) return -221; // A key in flight would cancel it.
+    switch (kind) {
+    case Calibration::HardwareZero: case Calibration::SoftwareZero:
+        a.beginZero(now, kind == Calibration::HardwareZero);
+        return a.data_.zeroBusy() ? 0 : -221;
+    case Calibration::Gain: {
+        double span = 0;
+        constexpr double Limit = ui::CalibrationRows::ReferenceLimitMillivolts / 1000.0; // The menu's own bound.
+        if (channel > 1 || range >= scope::VoltageRanges::Count || !(std::abs(referenceVolts) <= Limit)) return -222;
+        const int32_t mv = int32_t(std::lround(referenceVolts * 1000)); // The draft's resolution, checked as beginGain will.
+        if (!a.data_.gainSpan(channel, range, mv / 1000.0, span)) return -221; // No factory calibration.
+        if (!calibration::GainCalibration::spanAllowed(span)) return -222;
+        auto &d = a.calibrationDraft_;
+        const auto draft = d; // The menu's own choice stays as the user left it.
+        d.channel = channel; d.range = range; d.referenceMillivolts = mv;
+        a.beginGain(now);
+        d = draft;
+        return a.data_.zeroBusy() ? 0 : -221;
+    }
+    case Calibration::Interleave: // The menu's start without its confirmation's return path.
+        if (!board::Current::Features.selectableInterleave || a.data_.beginInterleaveOffset(now) != DataStatus::Ok) return -221;
+        a.interleaveWatched_ = true;
+        a.view_.notify(Tooltip::Progress, tr(TextId::MsgMeasuringInterleaveOffset), now);
+        return 0;
+    default: return -221;
+    }
+}
+bool InstrumentBackend::calibrationProceed() { // The reference on the tip, or a ground retried.
+    using Step = calibration::GainCalibration::Step;
+    auto &d = application_.data_;
+    const auto step = d.gainCalibration().step();
+    return d.gainAwaitsUser() && (step == Step::AwaitReference || step == Step::RetryGround) && d.proceedGain(Board::milliseconds());
+}
+bool InstrumentBackend::calibrationSave() {
+    auto &d = application_.data_;
+    return d.gainAwaitsUser() && d.gainCalibration().step() == calibration::GainCalibration::Step::Review && d.acceptGain();
+}
+void InstrumentBackend::calibrationAbort() {
+    auto &d = application_.data_;
+    if (d.interleaveMeasurement().active()) d.cancelInterleaveOffset();
+    using Phase = calibration::ZeroOperation::Phase; // Not its restore: that keeps HOLD as it was.
+    const auto phase = d.zeroOperation().phase();
+    if (phase == Phase::Applying || phase == Phase::Collecting) d.cancelZero(Board::milliseconds());
+}
+bool InstrumentBackend::calibrationStatus(CalibrationStatus &s) {
+    const auto &d = application_.data_;
+    const auto &op = d.zeroOperation();
+    const auto &gain = d.gainCalibration();
+    s = CalibrationStatus{};
+    s.run = d.calibrationRuns();
+    if (d.lastCalibration() == DataAccess::LastCalibration::Interleave) {
+        using R = calibration::InterleaveOffsetMeasurement::Result;
+        const auto &m = d.interleaveMeasurement();
+        static constexpr const char *results[] = {"NONE", "RUN", "MEASURED", "NOTQUIET", "RANGE", "TIMEOUT", "INTERRUPTED", "CANCELLED", "SAVE", "CLIPPED"};
+        s.kind = "INT";
+        s.state = m.active() ? "RUN" : "IDLE";
+        s.result = results[unsigned(m.result())];
+        if (m.result() == R::Measured || m.result() == R::NotQuiet) {
+            s.value[0] = m.offset(); s.value[1] = m.spread(); s.value[2] = m.coreHz() / 1e6; s.values = 3;
+        }
+        return true;
+    }
+    const auto *procedure = d.zeroRequested();
+    if (d.lastCalibration() == DataAccess::LastCalibration::None || !procedure) return true;
+    using R = calibration::ZeroOperation::Result;
+    using Step = calibration::GainCalibration::Step;
+    static constexpr const char *results[] = {"NONE", "BUSY", "COMPLETE", "CANCELLED", "INPUT", "UNCALIBRATED", "TIMEOUT", "IO", "HARDWARE", "RESTORE", "SHADOWED"};
+    const bool isGain = d.isGain(procedure), ran = op.hasRun() && &op.calibration() == procedure;
+    s.kind = isGain ? "GAIN" : d.isHardwareZero(procedure) ? "HZERO" : "SZERO";
+    s.result = op.busy() ? "RUN" : results[unsigned(op.result())];
+    if (op.busy()) {
+        const auto step = gain.step();
+        s.state = !d.gainAwaitsUser() ? "RUN" : step == Step::AwaitReference ? "WAIT" : step == Step::Review ? "REVIEW" : "RETRY";
+        s.percent = procedure->percent();
+    }
+    if (isGain && ran && ((d.gainAwaitsUser() && gain.step() == Step::Review) || (!op.busy() && op.result() == R::Complete))) {
+        s.value[0] = gain.proposed(); s.value[1] = gain.inForce(); s.value[2] = gain.span(); s.values = 3;
+    }
+    return true;
+}
 const char *InstrumentBackend::version() const { return OPENOSC_VERSION; }
+scpi::InstrumentFeatures InstrumentBackend::instrumentFeatures() const { return {board::Current::Name, board::Current::Features}; }
+scpi::SpectrumReading InstrumentBackend::spectrumReading() const {
+    const auto &a = application_;
+    if (!a.uiReady_ || a.state_.mode != MeasurementMode::Oscilloscope || a.state_.settingsOpen ||
+        a.panel_ == ApplicationController::Panel::Bode) return {};
+    const auto &model = a.view_.waveform().model();
+    if (!model.spectrumCurrent()) return {};
+    const auto &result = model.spectrum();
+    const auto &options = model.options().spectrum;
+    const auto &channel = model.metadata().channels[options.channel];
+    const double scale = channel.calibrated ? channel.voltsPerCode * channel.probeNumerator / channel.probeDenominator : 0;
+    return {model.spectrumMagnitudes(), model.spectrumRevision(), unsigned(options.channel) + 1,
+            result.bins, result.averaged, unsigned(options.window), result.binHz, result.peakHz, scale, result.hasPeak};
+}
 bool InstrumentBackend::frameKey(char *out, size_t capacity) const {
     if (!lease_.valid()) return false;
     const auto &k = leaseKey_;

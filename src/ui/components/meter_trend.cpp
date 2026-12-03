@@ -13,7 +13,8 @@
 
 namespace openosc::ui {
 namespace {
-constexpr int LabelHeight = MeterTrend::LabelHeight, LabelInset = 0; // The scale's labels at the plot's left, as the span under it.
+constexpr int LabelHeight = MeterTrend::LabelHeight, LabelMargin = 2;
+constexpr uint8_t LabelOpacity = LV_OPA_70; // The max and min texts' patch: the curve still shows through it.
 constexpr int DashWidth = 3, DashGap = 3, ExtremumGap = 3; // The extrema's dashed lines, after their labels.
 constexpr int MarkDash = 2, MarkGap = 2; // A HOLD's two dashed lines: their dashes, the pixels between them.
 constexpr unsigned ValueDivisions = 4; // About this many round value steps over the window's range.
@@ -40,7 +41,7 @@ double MeterTrend::valueStep(double range, unsigned divisions) {
     return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * power;
 }
 // The whole trend, one object (its labels and an lv_chart took a fifth more of LVGL's heap): the
-// plot's background and side borders, the grid, the HOLD marks, the curve, the max and min over the
+// plot's background, the grid, the HOLD marks, the curve, the side borders, the max and min over the
 // plot's left corners and the time axis under it. The extrema's lines dashed, Inset rows inside the
 // plot's top and bottom (through the middle of the max and min texts, from just after them), the round
 // values between them solid.
@@ -58,11 +59,6 @@ void MeterTrend::drawPlot(lv_event_t *event) {
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
     line.color = lv_color_hex(self.gridColor_); line.width = 1;
-    for (const int x : {int(area.x1), int(area.x2)}) { // The side borders.
-        line.p1 = {lv_value_precise_t(x), lv_value_precise_t(area.y1)};
-        line.p2 = {lv_value_precise_t(x), lv_value_precise_t(area.y2 + 1)};
-        lv_draw_line(layer, &line);
-    }
     const int top = area.y1 + Inset, height = PlotHeight - 2 * Inset;
     const auto draw = [&](int y, int32_t from) {
         line.p1 = {lv_value_precise_t(from), lv_value_precise_t(y)};
@@ -70,11 +66,14 @@ void MeterTrend::drawPlot(lv_event_t *event) {
         lv_draw_line(layer, &line);
     };
     const lv_font_t *font = Elements::font(12);
+    // Leave room for the minus sign inside the plot border while keeping the digits aligned.
+    const int sign = lv_font_get_glyph_width(font, '-', 0);
+    const auto left = [&](const char *text, int x) { return x + LabelMargin + (*text == '-' ? 0 : sign); };
     const auto after = [&](const char *text) { // Past the max or min text: it stays legible on the line.
         if (!*text) return area.x1;
         lv_point_t size;
         lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        return int32_t(area.x1 + LabelInset + size.x + ExtremumGap);
+        return int32_t(left(text, area.x1) + size.x + ExtremumGap);
     };
     // The time lines: the divisions inside the side borders, full height.
     {
@@ -116,13 +115,21 @@ void MeterTrend::drawPlot(lv_event_t *event) {
         for (unsigned i = 0; i < self.markCount_; ++i) {
             const int x = columnX(area, unsigned(self.marks_[i]));
             for (const int at : {x - 1, x + MarkGap}) {
-                mark.p1 = {lv_value_precise_t(at), lv_value_precise_t(area.y1)};
-                mark.p2 = {lv_value_precise_t(at), lv_value_precise_t(area.y2)};
+                // Within the max and min labels' rows: nothing past their patches as the mark passes under them.
+                mark.p1 = {lv_value_precise_t(at), lv_value_precise_t(area.y1 + 1)};
+                mark.p2 = {lv_value_precise_t(at), lv_value_precise_t(area.y2 - 1)};
                 lv_draw_line(layer, &mark);
             }
         }
     }
     self.drawCurve(layer, area);
+    // The side borders over the zero line, the HOLD marks and the curve.
+    line.color = lv_color_hex(self.gridColor_); line.dash_width = line.dash_gap = 0;
+    for (const int x : {int(area.x1), int(area.x2)}) { // The side borders.
+        line.p1 = {lv_value_precise_t(x), lv_value_precise_t(area.y1)};
+        line.p2 = {lv_value_precise_t(x), lv_value_precise_t(area.y2 + 1)};
+        lv_draw_line(layer, &line);
+    }
     // The texts, over the plot (transparent: the curve shows through around them).
     lv_draw_label_dsc_t label;
     lv_draw_label_dsc_init(&label);
@@ -133,12 +140,24 @@ void MeterTrend::drawPlot(lv_event_t *event) {
         const lv_area_t box = {x1, y, x2, y + LabelHeight - 1};
         lv_draw_label(layer, &label, &box);
     };
-    text(texts.maximum, area.x1 + LabelInset, area.x2, area.y1 + 1, LV_TEXT_ALIGN_LEFT, self.inkColor_);
-    text(texts.minimum, area.x1 + LabelInset, area.x2, area.y2 - LabelHeight, LV_TEXT_ALIGN_LEFT, self.inkColor_);
+    const auto extremum = [&](const char *value, int y) { // On a translucent patch of the plot's background.
+        if (!*value) return;
+        lv_point_t size;
+        lv_text_get_size(&size, value, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_draw_rect_dsc_t patch;
+        lv_draw_rect_dsc_init(&patch);
+        patch.bg_color = lv_color_hex(self.backgroundColor_); patch.bg_opa = LabelOpacity; patch.radius = 2;
+        const int x = left(value, area.x1);
+        const lv_area_t box = {area.x1 + 1, y, x + size.x + 1, y + LabelHeight - 1};
+        lv_draw_rect(layer, &patch, &box);
+        text(value, x, area.x2, y, LV_TEXT_ALIGN_LEFT, self.inkColor_);
+    };
+    extremum(texts.maximum, area.y1 + 1);
+    extremum(texts.minimum, area.y2 - LabelHeight);
     if (texts.empty)
         text(tr(TextId::TrendNoSamples), area.x1, area.x2, area.y1 + (PlotHeight - LabelHeight) / 2, LV_TEXT_ALIGN_CENTER, self.zeroColor_);
     const int axis = whole.y1 + AxisY; // The time axis: the span, the grid's steps (centred), Now.
-    text(texts.span, whole.x1, whole.x2, axis, LV_TEXT_ALIGN_LEFT, self.zeroColor_);
+    text(texts.span, left(texts.span, whole.x1), whole.x2, axis, LV_TEXT_ALIGN_LEFT, self.zeroColor_);
     text(texts.scale, whole.x1, whole.x2, axis, LV_TEXT_ALIGN_CENTER, self.zeroColor_);
     text(tr(TextId::TrendNow), whole.x1, whole.x2, axis, LV_TEXT_ALIGN_RIGHT, self.zeroColor_);
 }

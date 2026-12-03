@@ -171,6 +171,20 @@ constexpr MeterRole valueRoles[MeterSummary::Columns] = {MeterRole::Minimum, Met
 void font(lv_obj_t *label, const lv_font_t *font) {
     if (lv_obj_get_style_text_font(label, LV_PART_MAIN) != font) lv_obj_set_style_text_font(label, font, 0);
 }
+const char *secondaryLabel(const dmm::Result &result, const char *charge, char *frequency, size_t capacity) {
+    if (!result.secondary.valid()) return charge ? charge : "";
+    const char *text = result.secondaryText;
+    if (result.secondary.quantity != Quantity::Frequency) return text;
+    const size_t length = std::strlen(text);
+    if (length < 3 || std::strcmp(text + length - 2, "Hz")) return text;
+    size_t number = length - 2;
+    const bool kilo = text[number - 1] == 'K' || text[number - 1] == 'k';
+    if (kilo) --number;
+    while (number && text[number - 1] == ' ') --number;
+    if (!number || text[number - 1] < '0' || text[number - 1] > '9') return text;
+    std::snprintf(frequency, capacity, "%.*s %s", static_cast<int>(number), text, kilo ? "kHz" : "Hz");
+    return frequency;
+}
 } // namespace
 void MeterSummary::palette(const MeterLook &look) {
     look_ = look;
@@ -202,7 +216,8 @@ void MeterSummary::update(const dmm::Result &result, const dmm::Statistics *stat
         prefix_ = dmm::DisplayPrefix::of(result);
     }
     const bool temperature = result.primary.quantity == Quantity::Temperature;
-    bool changed = Elements::setText(secondary_, result.secondary.valid() ? result.secondaryText : charge ? charge : "");
+    char frequency[sizeof result.secondaryText + 1];
+    bool changed = Elements::setText(secondary_, secondaryLabel(result, charge, frequency, sizeof frequency));
     if (relative) {
         char value[sizeof(Statistic::number) + sizeof(Statistic::unit)], text[48];
         if (temperature) {

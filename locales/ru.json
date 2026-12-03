@@ -150,6 +150,7 @@
         "settings_f2_hold": "Удержание F2",
         "settings_f4_hold": "Удержание F4",
         "settings_keep_scope_zoom": "Сохранять зум",
+        "settings_invert_scale_keys": "Инверсия клавиш масштаба",
         "settings_usage_tips": "Советы по работе",
         "settings_action_unavailable": "Действие недоступно",
         "settings_progress": "Ход выполнения",
@@ -860,6 +861,7 @@
         "density": "Плотность",
         "density_color": "Цвет плотности",
         "density_colors": "Цветная",
+        "density_duration": "Послесвечение",
         "density_mono": "Моно",
         "channel_on_points": "Вкл, {points} точ.",
         "channel_off_other_points": "Выкл, CH{channel} {points} точ.",
@@ -1441,6 +1443,7 @@
             "full": "FFT на полной частоте",
             "short": "FFT полная частота"
         },
+        "controls_fft_averages": "Усреднение FFT",
         "controls_counter_source": "Счётчик",
         "controls_counter_average": "Усреднение показаний",
         "controls_counter_decimals": "Десятичные знаки",

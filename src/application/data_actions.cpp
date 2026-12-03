@@ -1,4 +1,5 @@
 #include "openosc/application/controller.hpp"
+#include "openosc/application/menu_rows.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/application/generator_startup.hpp"
 #include "openosc/board/current.hpp"
@@ -236,7 +237,7 @@ bool ApplicationController::markTriggerEditor() {
     request.trigger = triggerEditor_.settings();
     return triggerEditor_.levelBounds(triggerBounds(request));
 }
-bool ApplicationController::triggerMidpoint(uint32_t now, bool pretrigger) {
+bool ApplicationController::triggerMidpoint(uint32_t now, bool pretrigger, const MenuRequest *remote) {
     auto request = data_.scopeRequest();
     if (pretrigger) request.trigger.position = 500; // Applied with the level: one restart.
     scope::FrameLease frame;
@@ -261,6 +262,8 @@ bool ApplicationController::triggerMidpoint(uint32_t now, bool pretrigger) {
     frame.release(); // Applying restarts capture, which needs every frame lease back.
     const auto intent = request.trigger.comparatorUsesLevel2() ? LevelIntent::Follow : LevelIntent::Set;
     request.trigger.setComparatorLevel(triggerBounds(request).nearest(exact));
+    if (remote && (data_.scopeSingleDone() || (!data_.scopeHeld() && !request.same(data_.scopeRequest()))))
+        remote->releaseCapture();
     const bool applied = pretrigger ? applyScope(request, now, ScopeApply::StageIfHeld)
                                     : applyEdited(request, now, intent);
     if (!applied) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgFinishDataTransferFirst), now); return false; }

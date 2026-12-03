@@ -69,10 +69,14 @@ const char *lineRole(Protocol p, bool first, const decoding::Settings &s) { // T
     switch (p) {
     case Protocol::Uart: case Protocol::Rs232: return "RX";
     case Protocol::Lin: return "LIN";
+    case Protocol::OneWire: return "DQ";
+    case Protocol::Ws2812: return "DIN";
+    case Protocol::Ir: return "IR";
+    case Protocol::Mdio: return (s.channel == 0) == first ? "MDC" : "MDIO";
     case Protocol::I2c: return (s.i2c.sdaChannel == 0) == first ? "SDA" : "SCL";
     case Protocol::Spi: return (s.spi.clockChannel == 0) == first ? "SCLK" : tr(TextId::DecoderDataLine);
     case Protocol::Can: return "RXD";
-    case Protocol::Rs485: case Protocol::Dmx512: return "RO";
+    case Protocol::Rs485: case Protocol::Dmx512: case Protocol::Modbus: return "RO";
     default: return "";
     }
 }
@@ -94,11 +98,16 @@ void DecoderProperties::layout() {
         add(s.spi.manual ? R::ManualStart : R::PauseNs);
         break;
     case Protocol::Lin: for (R r : {R::Line, R::LinBaud, R::LinChecksum, R::LinId, R::LinLength}) add(r); break;
+    case Protocol::OneWire: add(R::Line); break;
+    case Protocol::Ws2812: add(R::Line); break;
+    case Protocol::Ir: add(R::Line); break;
+    case Protocol::Mdio: add(R::Line); break; // MDC's channel; MDIO on the other.
     case Protocol::Can: for (R r : {R::CanSource, R::CanBitrate, R::SamplePoint, R::DataBitrate, R::DataSamplePoint}) add(r); break;
-    case Protocol::Rs485: case Protocol::Dmx512:
+    case Protocol::Rs485: case Protocol::Dmx512: case Protocol::Modbus:
         add(R::Rs485Source);
         if (s.rs485.source == Rs485Source::Receiver) add(R::Line);
         if (s.protocol == Protocol::Rs485) for (R r : {R::UartBaud, R::DetectBaud, R::DataBits, R::Parity, R::StopBits, R::BitOrder}) add(r);
+        if (s.protocol == Protocol::Modbus) for (R r : {R::UartBaud, R::Parity, R::StopBits}) add(r); // Eight data bits, LSB first.
         add(R::Polarity);
         break;
     default: break;
@@ -127,7 +136,7 @@ const char *DecoderProperties::notice() const {
     if (settings_.protocol == Protocol::Can) return tr(TextId::DecoderNoticeCan);
     if (settings_.protocol == Protocol::Rs232) return tr(TextId::DecoderNoticeRs232);
     if (settings_.protocol == Protocol::Dmx512) return tr(TextId::DecoderNoticeDmx);
-    if (settings_.protocol == Protocol::Rs485) return tr(TextId::DecoderNoticeRs485);
+    if (settings_.protocol == Protocol::Rs485 || settings_.protocol == Protocol::Modbus) return tr(TextId::DecoderNoticeRs485);
     if (settings_.protocol == Protocol::Uart) return tr(TextId::DecoderNoticeUart);
     return tr(TextId::DecoderNoticeWhole);
 }
@@ -185,7 +194,9 @@ TextId DecoderProperties::nameId(unsigned i) const {
 void DecoderProperties::name(unsigned i, char *output, size_t capacity) const {
     const auto &s = settings_;
     switch (row(i)) {
-    case R::Line: i18n::format<TextId::DecoderLine>(output, capacity, s.protocol == Protocol::Lin ? "LIN" : s.rs485Line() ? "RO" : "RX"); break;
+    case R::Line:
+        i18n::format<TextId::DecoderLine>(output, capacity, lineRole(s.protocol, s.channel == 0, s));
+        break;
     case R::LinLength: {
         char id[8];
         std::snprintf(id, sizeof id, "0x%02X", unsigned(linId_));

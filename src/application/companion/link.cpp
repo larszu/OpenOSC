@@ -14,6 +14,7 @@ namespace {
 constexpr TextId SleepUnconfirmed = TextId::MsgCompanionSleepUnconfirmed;
 // A reply in time (Retry adds the module's return to Baud after a fallback).
 constexpr unsigned TimeoutMs = 2000, HelloTimeoutMs = 3000, LinkTimeoutMs = 500;
+constexpr uint32_t CaptureWaitMs = 250, WakePulseMs = 8, WakeSettleMs = 85;
 unsigned speedIndex(unsigned baud) {
     for (unsigned i = 0; i < SpeedCount; ++i) if (Speeds[i] == baud) return i;
     return 0;
@@ -63,6 +64,9 @@ bool Link::workDue(uint32_t now) const {
 bool Link::deferCapture(uint32_t now) {
     if (state_ == State::Stopping) return true;
     return captureWindow_.defer(now, workDue(now), (session_ && !reject_) || (status_.flags & Flag::FileRequest));
+}
+bool Link::captureWaitStarved(uint32_t now) const {
+    return busBlocked_ && uint32_t(now - blockedAt_) >= CaptureWaitMs && workDue(now);
 }
 
 bool Link::start() {
@@ -138,7 +142,7 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     state_ = next;
     if (next != State::Debug) status_ = {};
     queuedCommand_ = pulsing_ = wakePending_ = waitingForCapture_ = loadingNetworks_ = false;
-    transferActive_ = false;
+    busBlocked_ = transferActive_ = false;
     session_ = credit_ = inputAt_ = inputSize_ = networkCount_ = 0;
     reject_ = false;
     notice_ = notice;
@@ -456,30 +460,39 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         return;
     }
     if (!engaged()) return;
+    if (busBlocked_ == busWindow) {
+        busBlocked_ = !busWindow;
+        if (busBlocked_) blockedAt_ = now;
+        else if (pending_ != Command{}) retry_.pause(now - blockedAt_);
+    }
+    const bool waiting = captureWaitStarved(now);
+    if (waitingForCapture_ != waiting) {
+        waitingForCapture_ = waiting;
+        ++revision_;
+    }
+    if (!busWindow) return;
+    captureWindow_.service(now);
     if (pulsing_) {
         if (uart_.waking()) {
             if (int32_t(now - deadline_) < 0) return;
             uart_.wake(false);
-            deadline_ = now + 85;
+        }
+        // Capture may already have lowered PA14. Retry only a pulse that ended too soon.
+        wakePending_ = int32_t(uart_.wakeChangedAt() - deadline_) < 0;
+        if (!wakePending_) {
+            deadline_ = uart_.wakeChangedAt() + WakeSettleMs;
             captureWindow_.release();
-        } else wakePending_ = true; // A capture took the bus before the wake pulse finished.
+        }
         pulsing_ = false;
         if (state_ == State::Stopping) { finish(usb, State::Off, TextId::MsgCompanionOff); return; }
     }
-    if (waitingForCapture_ == busWindow) {
-        waitingForCapture_ = !busWindow;
-        if (waitingForCapture_) blockedAt_ = now;
-        else if (pending_ != Command{}) retry_.pause(now - blockedAt_);
-        ++revision_;
-    }
-    if (!busWindow) return;
     if (wakePending_) {
         wakePending_ = false;
         if (state_ == State::Stopping) { finish(usb, State::Off); return; }
         if (!uart_.open()) { finish(usb, State::Unavailable, TextId::MsgCompanionPinsOrClockUnavailable); return; }
         uart_.wake(true);
         pulsing_ = true;
-        deadline_ = now + 8;
+        deadline_ = uart_.wakeChangedAt() + WakePulseMs;
         return;
     }
     if (pending_ != Command{}) {

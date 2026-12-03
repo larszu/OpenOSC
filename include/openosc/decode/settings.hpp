@@ -6,7 +6,7 @@ namespace openosc::decoding {
 // Scope is as it was. It is switched on by Analyze > Decoder > Protocol. `enabled` and `protocol` apart:
 // F4 Scope leaves the decoder (enabled 0) and keeps the protocol, view and parameters for the next time.
 // New protocols are appended: the IDs of the others never change.
-enum class Protocol : uint8_t { Off, Uart, I2c, Spi, Lin, Can, Rs232, Rs485, Dmx512, Count };
+enum class Protocol : uint8_t { Off, Uart, I2c, Spi, Lin, Can, Rs232, Rs485, Dmx512, OneWire, Modbus, Ws2812, Ir, Mdio, Count };
 enum class View : uint8_t { Annotations, Split, Table, Count };
 // Complete: the record shown is decoded whole (the capture waits for it). Live: a bit snapshot, then
 // the record released; only once its spike and memory owner are accepted (Protocols::liveAvailable).
@@ -77,6 +77,8 @@ struct CanSettings {
 // of an external receiver on one channel (`channel`, its thresholdMv). Normal: MARK (idle) where CH1 - CH2
 // (or RO) is high; Inverted swaps the logical polarity, for a pair wired the other way round, without
 // rewiring. RS-485 frames characters with UartSettings; DMX512 is fixed at 250 kbaud 8N2, LSB first.
+// Modbus RTU reads the same line with the baud rate, parity and stop bits of UartSettings (8 data bits,
+// LSB first).
 enum class Rs485Source : uint8_t { Difference, Receiver, Count };
 struct Rs485Settings {
     int32_t thresholdMv = 0; // CH1 - CH2 at the probe tips.
@@ -100,7 +102,7 @@ struct Settings {
     LinSettings lin;
     CanSettings can;
     Rs485Settings rs485;
-    bool rs485Line() const { return protocol == Protocol::Rs485 || protocol == Protocol::Dmx512; }
+    bool rs485Line() const { return protocol == Protocol::Rs485 || protocol == Protocol::Dmx512 || protocol == Protocol::Modbus; }
     bool uartInverted() const { return protocol == Protocol::Rs232 || (rs485Line() ? rs485.inverted : uart.inverted); }
     int32_t threshold(unsigned c) const { return protocol == Protocol::Rs232 ? uart.rs232ThresholdMv : thresholdMv[c]; }
     // CH1 - CH2 is decoded (the CAN bus or an RS-485 pair), against differenceThreshold().
@@ -109,7 +111,7 @@ struct Settings {
     }
     int32_t differenceThreshold() const { return protocol == Protocol::Can ? can.differenceMv : rs485.thresholdMv; }
     void differenceThreshold(int32_t mv) { (protocol == Protocol::Can ? can.differenceMv : rs485.thresholdMv) = mv; }
-    // Both source channels must be DC coupled (RS-485, DMX512): an AC-coupled level is never decoded.
+    // Both source channels must be DC coupled (RS-485, DMX512, Modbus): an AC-coupled level is never decoded.
     bool needsDc() const { return rs485Line(); }
     bool valid() const;
     // The parameters a result depends on (not enabled or view): a cached result is reused for the
@@ -125,7 +127,7 @@ struct Protocols {
     // The protocols framed by UartSettings (baud, data bits, parity, stop bits, bit order) and UartDecoder.
     static bool uartFraming(Protocol protocol) { return protocol == Protocol::Uart || protocol == Protocol::Rs232 || protocol == Protocol::Rs485; }
     // The event family of a protocol (protocols::protocolOf of its events' kinds): 1 UART, RS-232 and
-    // RS-485, 2 I2C, 3 SPI, 4 LIN, 5 CAN, 6 DMX512; 0 Off.
+    // Other active protocols have distinct families; 0 is Off.
     static unsigned family(Protocol protocol);
     static bool liveAvailable() { return false; } // Until the snapshot spike and its owner are accepted.
     static const char *name(Protocol protocol);

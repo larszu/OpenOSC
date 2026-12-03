@@ -14,8 +14,10 @@ struct BatteryState {
 // PC4 through the factory's divider scale: an estimate, not a calibrated reading. Levels are for a
 // 1S Li-ion cell under the instrument's own load. Two separate paths from each 2 s window average:
 // - bars, volts and percent follow a slow filter (about 8 s), the bars with HysteresisMv;
-// - the low verdict (LowBatteryPolicy's input) takes LowWindows consecutive raw windows under LowMv,
-//   and clears after LowWindows consecutive ones at LowMv + HysteresisMv or more. A start-up sag of one
+// - the low verdict (LowBatteryPolicy's input) takes LowWindows consecutive raw windows under LowMv, also
+//   with PC9 high (it can stick high on battery, GitHub #23), and clears after LowWindows consecutive ones at
+//   LowMv + HysteresisMv or more. With PC9 high, charging clears it at once and a window under NoCellMv (no
+//   cell on PC4) is skipped: it keeps a verdict made and ends the runs toward one. A start-up sag of one
 //   window, or the filter still settling from it, never makes the battery low.
 // The instrument's display trim (Settings > Device > Power, GitHub #107) corrects the filtered value
 // for bars, volts and percent: shown = factory * (1000 + gain) / 1000 + offset. Set it against an
@@ -23,11 +25,13 @@ struct BatteryState {
 // scale: no trim moves the automatic shutdown.
 class BatteryGauge {
 public:
-    static constexpr uint16_t BarMv[4] = {3650, 3730, 3820, 3950}; // At or above: 2, 3, 4, 5 bars.
-    static constexpr uint16_t LowMv = 3450;
+    static constexpr uint16_t BarMv[4] = {3520, 3660, 3810, 3960}; // At or above: 2, 3, 4, 5 bars (20/40/60/80 %).
+    static constexpr uint16_t LowMv = 3400; // The factory firmware's cutoff.
     static constexpr uint16_t FullMv = 4200;
+    static constexpr uint16_t TopMv = 4120; // 100 %: a full cell a few minutes off the charger, under load.
     static constexpr uint16_t HysteresisMv = 40;
-    static constexpr uint16_t ShownStepMv = 20; // Display deadband, except at the full-charge boundary.
+    static constexpr uint16_t NoCellMv = 3000; // A running cell browns the meter out before this.
+    static constexpr uint16_t ShownStepMv = 20; // Display deadband, except at the FullMv and TopMv boundaries.
     static constexpr unsigned Window = 20;      // Samples per average: 2 s at the 100 ms poll.
     static constexpr uint8_t LowWindows = 3;   // 6 s of consecutive raw windows for a low verdict (and to clear it).
     static constexpr int TrimGainPermille = 100, TrimOffsetMv = 250; // The trim's bounds: +-10.0 %, +-250 mV.
@@ -52,10 +56,11 @@ public:
         else if (stable_<11) ++stable_;
         if (stable_==11) {
             known_=true;
-            if (state_.external!=external) { sum_=0; averaged_=0; }
+            if (state_.external!=external) { sum_=0; averaged_=0; lowRun_=clearRun_=0; } // A new power path: a fresh verdict.
+            // A plug-in ends a countdown at once; with PC9 stuck high it shows only as charging.
+            if (external && (!state_.external || !chargeStatusHigh)) { lowRun_=clearRun_=0; low_=state_.low=false; }
             state_.external=external; state_.full=external && chargeStatusHigh;
-            if (external) state_.low=false;
-            if (state_.external || !state_.measured) { lowRun_=clearRun_=0; low_=false; }
+            if (!state_.measured) { lowRun_=clearRun_=0; low_=false; }
         }
     }
     void sample(uint16_t raw) {
@@ -66,12 +71,16 @@ public:
         sum_=0; averaged_=0;
         filtered_=state_.measured ? filtered_+(mv*16-filtered_)/4 : mv*16; // 1/16 mV; about 8 s to settle.
         if (!state_.measured) { lowRun_=clearRun_=0; low_=false; }
-        if (!state_.external) qualify(mv);
+        if (state_.external && !state_.full) { lowRun_=clearRun_=0; low_=false; } // Charging: a flat cell on precharge reads under LowMv for minutes.
+        else if (!state_.external || mv>=NoCellMv) qualify(mv);
+        else { lowRun_=clearRun_=0; } // No cell on PC4: no verdict, and the runs around it are not consecutive.
         show(uint16_t((filtered_+8)/16), !state_.valid || !state_.measured);
     }
     static uint8_t percent(uint32_t millivolts) {
+        // Run time left on a ZT703S discharge (FFT at full rate, 5.8 h to LowMv).
         static constexpr struct { uint16_t mv; uint8_t pct; } curve[]={
-            {3450,0},{3550,5},{3650,15},{3700,25},{3750,35},{3800,45},{3850,55},{3900,65},{3950,75},{4000,82},{4100,92},{FullMv,100}};
+            {LowMv,0},{3450,8},{3500,16},{3550,25},{3600,33},{3650,39},{3700,47},{3750,52},{3800,59},{3850,66},
+            {3900,72},{3950,79},{4000,89},{4050,96},{TopMv,100}};
         if (millivolts<=curve[0].mv) return 0;
         for (unsigned i=1;i<sizeof curve/sizeof curve[0];++i)
             if (millivolts<curve[i].mv)
@@ -109,11 +118,13 @@ private:
             const uint8_t up=level(int32_t(mv)-HysteresisMv), down=level(int32_t(mv)+HysteresisMv);
             if (up>state_.bars) state_.bars=up;
             else if (down<state_.bars) state_.bars=down;
-            const bool fullChanged = (mv >= FullMv) != (state_.millivolts >= FullMv);
+            // Crossing 4.20 V (full) or TopMv (100 %) shows at once: the deadband would hold the step before it.
+            const bool fullChanged = (mv >= FullMv) != (state_.millivolts >= FullMv) || (mv >= TopMv) != (state_.millivolts >= TopMv);
             if (fullChanged || mv>=state_.millivolts+ShownStepMv || mv+ShownStepMv<=state_.millivolts) state_.millivolts=mv;
         }
         state_.low=low_;
         state_.percent=percent(state_.millivolts);
+        if (state_.external && !state_.full && state_.percent==100) state_.percent=99; // Charging until PC11 says full.
         state_.valid=state_.measured=true;
     }
     BatteryState state_;
@@ -130,7 +141,7 @@ class LowBatteryPolicy {
 public:
     struct State { bool warning=false,powerOff=false; };
     State poll(const BatteryState &battery,uint32_t now) {
-        if (!battery.valid || !battery.low || battery.external) { active_=false; return {}; }
+        if (!battery.valid || !battery.low) { active_=false; return {}; }
         if (!active_) { active_=true; began_=retryAt_=now; warned_=offSent_=false; }
         State result;
         if (!warned_ && uint32_t(now-began_)>=40000) { result.warning=true; warned_=true; }

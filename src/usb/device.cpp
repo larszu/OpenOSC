@@ -14,6 +14,8 @@ bool UsbMassStorage::start() {
     usbHostClaimed = false;
     usbLastActivity = Board::milliseconds();
     ejectedSince_ = 0;
+    // A previous detach can leave a failed host block pending with MSC already stopped.
+    if (disk_.owner() == MediaOwner::Host && !disk_.flush()) return false;
     if (!disk_.setOwner(MediaOwner::Host)) return false; // The cached block first.
     setUsbStorage(&disk_);
     if (USBD_Init(&usbDevice, &recoveryDescriptors, 0) != USBD_OK
@@ -28,7 +30,7 @@ bool UsbMassStorage::start() {
     return true;
 }
 bool UsbMassStorage::stop() {
-    if (!active_) return true;
+    if (!active_) return disk_.setOwner(MediaOwner::Local);
     const uint32_t start = Board::milliseconds();
     while (true) {
         // Quiesce a complete BOT command before detaching. IRQ masking makes
@@ -50,9 +52,8 @@ bool UsbMassStorage::stop() {
     HAL_NVIC_ClearPendingIRQ(OTG_HS_IRQn);
     active_ = false;
     usbHostClaimed = false;
-    disk_.setOwner(MediaOwner::Local);
     Board::delay(30);
-    return disk_.sync();
+    return disk_.setOwner(MediaOwner::Local) && disk_.sync();
 }
 bool UsbMassStorage::hostReleased() {
     if (!active_ || !usbHostClaimed) return true;

@@ -25,6 +25,15 @@ public:
 private:
     double factor_, current_, previous_=0;
 };
+// FFT averages (GitHub #335): a running mean of powers with weight 1/n, so the noise floor keeps
+// its level while its spread falls and steady tones stand out of it.
+void joinMean(float *mean,const float *frame,unsigned count,unsigned n) {
+    const float weight=1.f/float(n);
+    for (unsigned k=0;k<count;++k) {
+        const float power=mean[k]*mean[k];
+        mean[k]=std::sqrt(power+(frame[k]*frame[k]-power)*weight);
+    }
+}
 template <typename Word>
 __attribute__((noinline)) bool decimate(SpectrumStorage &s,const FrameView &frame,Channel channel,
                                        unsigned count,unsigned step,float &sum) {
@@ -110,7 +119,8 @@ bool Spectrum::transform(SpectrumStorage &s,unsigned count) {
     arm_rfft_fast_f32(&instance,s.real,s.imaginary,0);
     return true;
 }
-bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const SpectrumOptions &options) {
+bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const SpectrumOptions &options,bool continuing) {
+    const SpectrumResult shown=s.result;
     s.result={};
     const auto &metadata=frame.metadata();
     if (!frame.valid() || !options.valid() || !metadata.channels[options.channel].enabled) return false;
@@ -152,35 +162,45 @@ bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const Spectru
     // Near the reduced Nyquist the filter cannot separate aliases, so that band is not shown.
     r.first=first; r.count=count; r.decimation=step;
     r.bins=(step>1 ? count*3/8 : count/2)+1; r.binHz=metadata.samplesPerSecond.value()/(count*step);
+    // A frame joins the shown mean only over the same bins; the first one, or Off, replaces it.
+    const bool joins=continuing && shown.valid && shown.count==count && shown.decimation==step && shown.bins==r.bins;
+    r.averaged=std::min<unsigned>(joins ? shown.averaged+1 : 1,options.averages);
+    // This frame's magnitudes: in place, or in the spent input while they join the mean.
+    float *magnitude=r.averaged>1 ? s.real : s.amplitude;
     // Magnitudes of bins 1..: count/2-1 complex pairs at most, inside the packed output.
     const float *packed=s.imaginary;
     float lobe[2];
     SpectrumPeak::lobe(packed,s.windowBins,s.weightSum,lobe);
-    s.amplitude[0]=std::abs(packed[0]);
+    magnitude[0]=std::abs(packed[0]);
     const unsigned pairs=std::min(r.bins,count/2)-1;
-    arm_cmplx_mag_f32(packed+2,s.amplitude+1,pairs);
-    if (r.bins>count/2) s.amplitude[count/2]=std::abs(packed[1]);
+    arm_cmplx_mag_f32(packed+2,magnitude+1,pairs);
+    if (r.bins>count/2) magnitude[count/2]=std::abs(packed[1]);
     if (step>1) {
         BinSine signal(Pi/count), reduced(Pi/(count*step));
         // Response of the decimation filter, used to undo the attenuation in its passband.
         const float factor=2/s.weightSum;
         for (unsigned k=1;k<r.bins;++k) {
             const double response=fourthPower(signal.next()/(step*reduced.next()));
-            s.amplitude[k]=(s.amplitude[k]*factor)/float(response);
+            magnitude[k]=(magnitude[k]*factor)/float(response);
         }
-        s.amplitude[0]*=1/s.weightSum;
+        magnitude[0]*=1/s.weightSum;
     } else {
         for (unsigned k=0;k<r.bins;++k)
-            s.amplitude[k]*=(k==0 || k==count/2 ? 1 : 2)/s.weightSum;
+            magnitude[k]*=(k==0 || k==count/2 ? 1 : 2)/s.weightSum;
     }
+    // The FFT Pk readout (#224) works on the mean, its lobe included.
+    if (r.averaged>1) {
+        joinMean(s.amplitude,magnitude,r.bins,r.averaged);
+        joinMean(s.lobe,lobe,2,r.averaged);
+    } else std::copy(lobe,lobe+2,s.lobe);
     for (unsigned k=0;k<r.bins;++k) r.maximum=std::max(r.maximum,s.amplitude[k]);
     const unsigned lobeEnd=SpectrumPeak::First[unsigned(options.window)];
-    r.peakBin=SpectrumPeak::find(s.amplitude,r.bins,unsigned(options.window),count,step,lobe,s.real); // real: the spent input.
+    r.peakBin=SpectrumPeak::find(s.amplitude,r.bins,unsigned(options.window),count,step,s.lobe,s.real); // real: the spent input.
     r.peakCodes=r.peakBin ? s.amplitude[r.peakBin] : 0;
     r.hasPeak=r.peakBin!=0;
     double bin=r.peakBin;
     if (r.hasPeak && r.peakBin+1<r.bins) {
-        const double a=std::log(std::max(r.peakBin==lobeEnd ? lobe[lobeEnd-2] : s.amplitude[r.peakBin-1],1e-12f));
+        const double a=std::log(std::max(r.peakBin==lobeEnd ? s.lobe[lobeEnd-2] : s.amplitude[r.peakBin-1],1e-12f));
         const double b=std::log(std::max(s.amplitude[r.peakBin],1e-12f));
         const double c=std::log(std::max(s.amplitude[r.peakBin+1],1e-12f));
         const double divisor=a-2*b+c;

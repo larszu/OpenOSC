@@ -168,7 +168,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 - Two channels, up to 512K points, selectable performance profiles and CH1 interleave up to 280 MS/s (experimental on ZT703S)
 - Auto Setup, Roll, zoom and pan, channel calibration, and edge, pulse-width, runt, rise/fall and video triggering
 - Measurements, cursors, a hardware frequency counter, XY, MATH, FFT, reference traces, persistence and waveform density
-- UART, RS-232, RS-485, DMX512, I²C, SPI, LIN, CAN and ISO CAN FD decoding with CSV export
+- UART, RS-232, RS-485, DMX512, I²C, SPI, LIN, CAN, ISO CAN FD, 1-Wire, Modbus RTU, WS2812, IR (NEC) and MDIO decoding with CSV export
 - Bode analysis with gain, phase and stability margins
 - Compressed CSV and RAW waveform export and on-device file management
 
@@ -193,7 +193,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 
 **Interface and files**
 
-- English, Simplified Chinese, Russian and Spanish, with customizable layouts, color schemes and high-contrast menus
+- English, Simplified Chinese, Russian, Spanish and Ukrainian, with customizable layouts, color schemes and high-contrast menus
 - PNG screenshots with a built-in viewer and editable JSON settings
 - Device uptime, wake on measurement, hold-to-power-off and watchdog restart
 
@@ -283,38 +283,42 @@ Writing a backup back requires an SWD programmer.
 1. Start Recovery. It opens automatically when no valid firmware is installed.
    Later, you can open it by holding **F2** while the device starts.
 2. Connect the device to a computer. Recovery shows the device's storage as a USB drive.
-3. Copy the firmware `.OSC` file for your model into `/openosc/UPDATE/`. Release assets include the
-   version in the name, for example `OpenOSC-Firmware-ZT703S-vX.Y.Z.OSC`.
-4. Finish copying. Optionally, eject the drive on the computer.
+3. Copy the firmware `.OSC` file for your model into `/openosc/UPDATE/`, created by Recovery.
+   If Recovery reports an update folder error, select **CHECK / REPAIR FAT** before copying the file.
+   If the release includes `OpenOSC-Localized-Firmware-vX.Y.Z.zip`, the standalone `.OSC` is
+   English-only. For another language, extract the matching model and language `.OSC` from the ZIP
+   first. Each of those builds has English and one other language.
+4. Finish copying and safely eject the drive on the computer.
 5. On the device, select **UPDATE FIRMWARE**, choose the file and confirm it with **F3**.
-6. When the update completes, Recovery offers to start the application with **CONFIRM** selected:
-   press **MENU** or **F3**.
+6. After Recovery verifies the installation, press **F3** to delete the update file or **F2** to keep it.
+   **MENU** keeps the file by default.
+7. At the separate start prompt, press **MENU** or **F3** to start the application.
 
 Recovery controls: **MENU** = OK, **F4** = back/cancel, arrow keys = navigation.
-In a confirmation, **F3** confirms and **F2** cancels at once. It starts on **CANCEL** (except the
-offer to start after an update): left/right select **CONFIRM**, **MENU** presses the selected one.
+In a confirmation, **F3** takes the right-hand choice and **F2** takes the left-hand choice.
+Left/right change the selection, and **MENU** takes the highlighted choice.
 If the computer still has the USB drive mounted, Recovery first asks **DISCONNECT USB DISK?**.
 Confirm it and Recovery detaches the drive itself; the cable can stay connected. The drive
 reconnects when you return to the Recovery menu.
 
 Use `python3 scripts/scpi_flash.py <CDC port> <file.OSC>` with pyserial to update a running OpenOSC
 device over USB. The script checks for compatible firmware and Recovery before transferring the package,
-then verifies the uploaded size and CRC-32. Recovery installs the package and starts the firmware
-without a key press. The script verifies that the same device returns and reports the version in the
-package. Recovery shows an error on the instrument if installation fails. Follow step 1 once to update
-Recovery if the script requests it.
+then verifies the uploaded size and CRC-32. Recovery installs the package, keeps the update file and
+starts the firmware without a key press. The script verifies that the same device returns and reports
+the version in the package. Recovery shows an error on the instrument if installation fails.
+Follow step 1 once to update Recovery if the script requests it.
 
 Recovery checks the board model, CRC and vector table of the image before erasing anything.
 An image for another model is rejected. Later updates of the main firmware use step 2 only.
 
-The `.OSC` file also carries the font pack of Chinese, Russian and Spanish. Recovery checks both parts, copies the pack to
-`/openosc/FONTS/` and verifies it there before erasing the firmware. After a successful install,
-Recovery removes the previous firmware's pack. The copy needs about 220 KiB of free space on the
-drive. If that space is split into many small pieces, Recovery stops with
-**DISK TOO FRAGMENTED FOR FONTS** before erasing. Delete files from the drive and try again.
+Localized `.OSC` files also carry the font pack their language selection needs. Recovery
+checks both parts, copies the pack to `/openosc/FONTS/` and verifies it there before erasing the
+firmware. After a successful install, Recovery removes the previous firmware's pack. The copy needs
+about 220 KiB of free space on the drive. If that space is split into many small pieces, Recovery
+stops with **DISK TOO FRAGMENTED FOR FONTS** before erasing. Delete files from the drive and try again.
 If an update stops, start it again. Recovery reuses a verified copy.
 
-> **One-time Recovery update.** An `.OSC` with the font pack of Chinese, Russian and Spanish needs
+> **One-time Recovery update.** An `.OSC` with the localized font pack needs
 > the Recovery of the same release. A Recovery built before package format 2 rejects it with
 > **INVALID OPENOSC IMAGE HEADER**. A Recovery that installs the earlier Chinese-only font pack does
 > not read this pack and rejects it with **FONT PACK IS INVALID**. Both leave the installed firmware
@@ -324,8 +328,8 @@ If an update stops, start it again. Recovery reuses a verified copy.
 > Chinese-only pack, and raw `.bin` images.
 
 After **FORMAT EXTERNAL DISK** in Recovery (or formatting the drive on a computer), the font pack
-is gone with the other files. The firmware starts in English and shows a notice when Chinese, Russian
-or Spanish was selected. Install the firmware `.OSC` again in Recovery to restore the pack.
+is gone with the other files. If the selected language needs the pack, the firmware starts in English
+and shows a notice. Install the firmware `.OSC` again in Recovery to restore the pack.
 
 ### Going back to the stock firmware
 
@@ -348,6 +352,13 @@ on the storage drive are not needed by the stock firmware and can be deleted.
 The [factory block backup](#optional-back-up-the-factory-block) is not needed for this. It is a
 safety copy for the unlikely case that the block itself is ever damaged.
 
+## Copying screenshots
+
+In OpenOSC, open **Settings → Files & USB → Recovery USB files** and connect the USB cable.
+Copy the images from `openosc/SCREENSHOTS` on the Recovery drive, then safely eject the drive.
+The device records timestamps after **Wireless Module → Sync time**. Otherwise new screenshots
+have no timestamp on the drive. Some systems display January 1, 1980 for an unset FAT timestamp.
+
 ## Building
 
 Requirements: [PlatformIO](https://platformio.org/). The ST platform and the ARM toolchain are
@@ -357,10 +368,15 @@ pinned in `platformio.ini` and installed automatically.
 pio run
 ```
 
-This builds both STM32 instruments. Use `python3 scripts/build_firmware.py` to build the instruments
-and the optional ESP32-C3 Wireless Module together. It puts the versioned release assets in
-`build/releases/vX.Y.Z/assets/` and writes `SHA256SUMS` next to that directory. The ESP32-C3
-USB installer is named `esp32c3-addon-vX.Y.Z.bin`. [Wireless Module installation](https://github.com/bve/OpenOSC/wiki/Mod-ESP32-C3-Wireless-Module)
+This builds both STM32 instruments with all languages. Use `python3 scripts/build_firmware.py` to
+stage the release or pre-release assets in `build/releases/vX.Y.Z/assets/` with a `SHA256SUMS` manifest
+next to that directory. The script stages these files.
+
+- One `.ZTK` Recovery and one English `.OSC` for each model.
+- `OpenOSC-Localized-Firmware-vX.Y.Z.zip` with both models' English + Chinese, English + Russian,
+  English + Spanish and English + Ukrainian `.OSC` files.
+- `OpenOSC-ESP32-C3-vX.Y.Z.zip` with the USB installer, the module app update and the module Recovery
+  update. [Wireless Module installation](src/esp32c3/README.md#build-and-install)
 
 GitHub Actions runs this build on pushes and pull requests. Download the installable packages and
 checksums from the **OpenOSC-firmware** artifact on the workflow run.
@@ -373,8 +389,8 @@ STM32 output files:
 | ZT706S | `.pio/build/zt706s_recovery/OpenOSC-Recovery-ZT706S.ZTK` | `.pio/build/zt706s_firmware/OpenOSC-Firmware-ZT706S.OSC` |
 
 Each build folder also contains `firmware.bin`. For the firmware environments, this `.bin`
-has a board marker and Recovery accepts it as well. After a `.bin` install, Chinese, Russian and Spanish
-use the matching font pack already on the drive.
+has a board marker and Recovery accepts it as well. After a `.bin` install, localized text uses the
+matching font pack already on the drive.
 
 The firmware build keeps the metrics of the localized fonts (`src/ui/fonts/`) and the bitmaps English
 needs in the firmware and takes the other bitmaps into the font pack of the `.OSC`

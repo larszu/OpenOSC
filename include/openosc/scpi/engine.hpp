@@ -16,7 +16,7 @@ public:
     // The transport of the engine's session. Only a USB session (USBTMC, or the CDC port while the USB host
     // has it) may stage and install firmware (MMEM:UPLoad, SYST:RECovery:INSTall): those answer -203 in any
     // other, such as the Wi-Fi/BLE module's (companion::Link), whose clients are not authenticated.
-    enum class Transport : uint8_t { Other, Usb };
+    enum class Transport : uint8_t { Other, Usb, Companion };
     explicit Engine(Backend &backend, Transport transport = Transport::Other) : backend_(backend), transport_(transport) {
         parser_.sink(this);
     }
@@ -40,6 +40,9 @@ public:
     uint32_t outputGeneration() const { return generation_; } // Moves when pending output is dropped (reset, discard).
     bool expire(uint32_t now); // Output left unread 10 s is dropped (-410); true: output pending.
     void idle(uint32_t now); // Instead of poll() (no host, failed recovery): expire(); 10 s idle frees the lease and jobs.
+    // Frees a kept record lease now so a Bode sweep can capture. A block still being sent ends as on any
+    // read during the sweep (zero padding, -230).
+    void yieldFrame();
     void closeFile(); // Foreground cleanup after a transfer, abort, or USB stop.
     void refill() { fillStage(); } // Foreground file refill after output, so the background pass can send it.
     size_t unstaged() const; // Reply bytes owed by a foreground producer, including its final LF.
@@ -48,6 +51,8 @@ private:
     bool common(const Command &command);
     bool scopeStateCommand(const Command &command);
     bool scopeCommand(const Command &command);
+    bool analysisDataCommand(const Command &command);
+    void openAnalysisBlock(const char *metadata, unsigned bytes);
     bool channelCommand(const Command &command);
     bool waveformCommand(const Command &command);
     bool meterCommand(const Command &command) { return meterSystemCommand(command) || meterProfileCommand(command); }
@@ -81,6 +86,14 @@ private:
     void decodeSwitch(const Command &command, bool state);
     void decodeApply(const decoding::Settings &settings); // Valid as a whole (else -221), then the backend's.
     bool systemCommand(const Command &command); // Idle settings and MMEMory: (system.cpp), either profile.
+    bool settingsCommand(const Command &command); // SYSTem:SET, SYSTem:SET?, SYSTem:SET:KEYS? (settings.cpp), either profile.
+    // Menus (GitHub #333, menu.cpp): <menu>:CONTrol[:OPTions], the layouts and colours, ANAL:ACT and
+    // BODE:ACT, each in the profile whose menus they are. menuQuery: a header whose query takes the row
+    // as its argument (dispatch's queryArgument).
+    bool menuCommand(const Command &command);
+    static bool menuQuery(const char *header);
+    void menuRows(const Command &command, Menu menu, bool options);
+    void menuOptions(Menu menu, const char *name, const char *start);
     void endFile();
     // MMEM:DATA?: FatFs read in the foreground only (USB's background pass runs inside FAT writes).
     void fillStage();
@@ -104,6 +117,7 @@ private:
     void error(int16_t code, bool query = false);
     bool argument(const Command &command, double &value, Header::Unit unit = Header::Unit::Scalar);
     bool boolean(const Command &command, bool &value);
+    static bool voltageRange(double millivolts, unsigned &index);
     bool apply(const ScopeRequest &request, bool level = false); // level: its trigger level set (Backend::setTrigger).
     const scope::FrameView *frame(bool refresh = false);
     void meterReading(bool secondary);

@@ -41,12 +41,16 @@ void ApplicationView::uptime(uint64_t elapsedUs) {
 // `instrument` only picks the accent. Its palette (Menu contrast, ui::MenuPalette) is resolved here
 // once for everything the menu then draws; texts with no colour of their own take its text colour.
 void ApplicationView::menuFrame(ui::TextRef title, bool instrument, bool retained, bool showUptime) {
+    restoreMenuOrder();
     menuUptime_ = nullptr;
     host_.overlay(true);
     const uint32_t accent = instrument ? shown().elements[unsigned(mode_)][unsigned(ElementId::Parameters)].color : shown().accent;
     menuPalette_ = ui::MenuPalette::of(shown(), accent, menuContrast_);
     lv_obj_set_pos(menu_, 8, MenuTop);
     lv_obj_set_size(menu_, 304, MenuHeight);
+    // A new menu (a rebuilt view) or one the image list resized: its frame before the rows read it
+    // (PropertyRows' More line, ChoicePopup's room).
+    if (lv_obj_get_height(menu_) != MenuHeight || lv_obj_get_width(menu_) != 304) lv_obj_update_layout(menu_);
     lv_obj_set_style_bg_color(menu_, lv_color_hex(menuPalette_.surface), 0);
     lv_obj_set_style_border_color(menu_, lv_color_hex(menuPalette_.frame), 0);
     lv_obj_set_style_text_color(menu_, lv_color_hex(menuPalette_.text), 0);

@@ -40,9 +40,14 @@ public:
         return first;
     }
     static unsigned slots(const ResultSet &set, unsigned index) {
-        unsigned i = groupStart(set, index), n = set.event(i).count;
-        while (++i < set.count() && continues(set.event(i - 1), set.event(i))) n += set.event(i).count;
+        unsigned n = 0;
+        for (unsigned i = groupStart(set, index), last = lastSegment(set, index); i <= last; ++i) n += set.event(i).count;
         return n;
+    }
+    // The index of the last segment of the packet that segment `index` belongs to.
+    static unsigned lastSegment(const ResultSet &set, unsigned index) {
+        while (index + 1 < set.count() && continues(set.event(index), set.event(index + 1))) ++index;
+        return index;
     }
 private:
     static bool continues(const DecodeEvent &previous, const DecodeEvent &event) {

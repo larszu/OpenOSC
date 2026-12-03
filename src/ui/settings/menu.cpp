@@ -47,7 +47,7 @@ unsigned SettingsMenu::path(char *output, size_t capacity, unsigned depth) const
     const unsigned shown = depth < count ? depth : count;
     size_t used = 0;
     if (capacity) output[0] = 0;
-    if (shown < count) utf8::append(output, capacity, used, "\xe2\x80\xa6 / ", 6); // "… / ": the outer parts left out.
+    if (shown < count) utf8::append(output, capacity, used, "... / ", 6); // ASCII is available in every UI font.
     for (unsigned i = shown; i-- > 0;) {
         const char *part = tr(parts[i]);
         utf8::append(output, capacity, used, part, std::strlen(part));

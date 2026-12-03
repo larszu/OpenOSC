@@ -26,7 +26,18 @@ public:
     void statusX(int x);
     int statusRight() const { return statusRight_; } // First pixel column right of the pill.
     void clear() { if (root_) lv_obj_delete(root_); }
+    // The screen in front and its state pill. A view rebuilt under a menu (a theme, a language)
+    // takes them back with restore(): the pill keeps its place, colours and text until the screen
+    // activates again (GitHub #336).
+    struct Shell {
+        bool active = false;
+        StatusTone tone = StatusTone(255);
+        TextId id = TextId::Count;
+        char text[64] = "";
+    };
+    Shell shell() const;
     void build(lv_obj_t *parent, const Theme &theme);
+    void restore(const Shell &shell); // After build() and the theme: activate() with the pill as it was.
     void activate(MeasurementMode mode);
     // The Scope's block order (ScreenLayout::scope): applied at once when the Scope shows, else on
     // its next activation; the same order changes nothing. Only y and heights move: the waveform,
@@ -92,7 +103,7 @@ private:
     const lv_font_t *statusFace_ = nullptr, *statusNominal_ = nullptr;
     uint32_t statusRevision_ = 0;
     int statusX_ = StatusBarLayout::StatusX, statusWidth_ = 0, statusRight_ = 0;
-    bool overlay_ = false, decoderShown_ = false, scopeSquare_ = false;
+    bool overlay_ = false, decoderShown_ = false, scopeSquare_ = false, active_ = false; // active_: activate() since build().
     decoding::View decoderView_ = decoding::View::Table;
     MeasurementMode mode_ = MeasurementMode::Oscilloscope;
     ScopeArrangement scopeOrder_;

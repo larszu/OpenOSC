@@ -11,6 +11,7 @@
 #include "openosc/generator/waveform.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/application_view.hpp"
+#include "openosc/ui/components/menu_row.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/editors/decoder_properties.hpp"
 #include "openosc/ui/editors/generator_editor.hpp"
@@ -38,6 +39,37 @@ std::string language, screen;
 struct Finding { std::string language, screen, component, reason, text; int boxWidth, width; };
 std::vector<Finding> findings;
 unsigned clipped = 0;
+
+bool menuGlyphs(lv_display_t *display) {
+    auto *panel = lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(panel);
+    lv_obj_set_size(panel, 320, 240);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0), 0);
+    lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
+    ui::MenuPalette palette;
+    palette.text = 0xffffff;
+    ui::MenuRow row;
+    const auto drawsAboveLine = [&](int child) {
+        lv_area_t bounds;
+        lv_obj_get_coords(lv_obj_get_child(row.root(), child), &bounds);
+        for (int y = bounds.y1 - 3; y < bounds.y1; ++y)
+            for (int x = bounds.x1; x <= bounds.x2; ++x)
+                if (front[y * 320 + x]) return true;
+        return false;
+    };
+    const auto language = i18n::language();
+    i18n::select(i18n::find("ru"));
+    row.update(panel, 16, 22, "Й", "", false, palette);
+    lv_refr_now(display);
+    const bool accentVisible = drawsAboveLine(0);
+    i18n::select(i18n::find("zh-CN"));
+    row.update(panel, 16, 22, "", "制", false, palette);
+    lv_refr_now(display);
+    const bool cjkVisible = drawsAboveLine(1);
+    i18n::select(language);
+    lv_obj_delete(panel);
+    return accentVisible && cjkVisible;
+}
 
 void bmp(const std::string &path) { // 24-bit, bottom-up rows.
     auto *file = std::fopen(path.c_str(), "wb");
@@ -160,6 +192,10 @@ int main(int argc, char **argv) {
     lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(display, screens[0], screens[1], sizeof screens[0], LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(display, flush);
+    if (!menuGlyphs(display)) {
+        std::puts("Menu rows clip tall glyphs");
+        return 1;
+    }
     if (!trendOverloads()) {
         std::puts("DMM trend overload and span changes FAILED");
         return 1;

@@ -5,6 +5,7 @@
 namespace openosc {
 bool Filesystem::mount(bool count) {
     if (disk_.owner() != MediaOwner::Local) { result_ = FR_NOT_READY; return false; }
+    if (mounted_ && !unmount()) return false;
     registerFatDevice(&disk_);
     result_ = f_mount(&fs_, "", 1);
     mounted_ = result_ == FR_OK;
@@ -13,14 +14,16 @@ bool Filesystem::mount(bool count) {
     return mounted_;
 }
 bool Filesystem::unmount() {
-    if (!mounted_) return disk_.flush(); // Raw writes (formatter, FAT repair) may be cached; else no NOR access.
-    if (!disk_.sync()) return false;
+    // While MSC owns the disk, only its callbacks or its detach path can retry a pending host write.
+    if (!mounted_) return disk_.owner() == MediaOwner::Host || disk_.flush();
+    result_ = f_sync_volume("");
+    if (result_ != FR_OK) return false;
     result_ = f_mount(nullptr, "", 0);
     if (result_ == FR_OK) mounted_ = false;
     return result_ == FR_OK;
 }
-bool Filesystem::prepareDirectories() {
-    layoutResult_ = storage::prepareLayout();
+bool Filesystem::prepareDirectories(storage::DirectorySet directories) {
+    layoutResult_ = storage::prepareLayout(directories);
     const bool counted = refreshFree();
     if (layoutResult_ != FR_OK) result_ = layoutResult_;
     return layoutResult_ == FR_OK && counted;

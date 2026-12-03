@@ -4,6 +4,7 @@
         {"code": "en", "complete": true},
         {"code": "zh-CN", "complete": true},
         {"code": "ru", "complete": true},
-        {"code": "es", "complete": true}
+        {"code": "es", "complete": true},
+        {"code": "uk", "complete": true}
     ]
 }

@@ -1,4 +1,5 @@
 #include "openosc/application/controller.hpp"
+#include "openosc/application/menu_rows.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/platform/input.hpp"
 #include "openosc/ui/editors/scope_actions.hpp"
@@ -59,7 +60,7 @@ void ApplicationController::analyzeKeys(uint32_t keys, uint32_t now) {
         scopeLayout_ = ui::ArrangementProperties<ScopeBlock>(TextId::ScopeLayoutTitle, prefs_.scope.arrangement);
         openPanel(Panel::ScopeLayout, scopeLayout_); return;
     case Actions::Colors:
-        colorsEditor_ = ui::ScopeAppearanceProperties(themes_.theme(), prefs_.scope.appearance, colorsEditor_.element());
+        colorsEditor_ = ui::ScopeAppearanceProperties(activeTheme(), prefs_.scope.appearance, colorsEditor_.element());
         openPanel(Panel::ScopeColors, colorsEditor_); return;
     case Actions::Acquisition:
         acquisitionEditor_.begin(data_.scopeRequest(), view_.waveform().options(), selectedChannel_);
@@ -67,32 +68,37 @@ void ApplicationController::analyzeKeys(uint32_t keys, uint32_t now) {
         openPanel(Panel::Acquisition, acquisitionEditor_); return;
     case Actions::Decoder: openDecoder(0); return; // Protocol: Off until chosen.
     case Actions::Bode: openBode(now); return; // Its own panel, or a notice why not.
-    case Actions::CenterChannels:
-        if (!centerChannels(now)) return;
-        break;
-    case Actions::ResetPan: resetPan(now); break;
-    case Actions::TriggerMidpoint:
-        if (!triggerMidpoint(now)) return;
-        break;
+    default:
+        if (analyzeAction(row, now)) closePanel();
+        return;
+    }
+}
+// ANALYZE's action rows, from its keys and ANAL:ACT: false when refused (said) or not an action.
+bool ApplicationController::analyzeAction(unsigned row, uint32_t now, const MenuRequest *remote) {
+    using Actions = ui::ScopeActions;
+    switch (row) {
+    case Actions::CenterChannels: return centerChannels(now, remote);
+    case Actions::ResetPan: resetPan(now); return true;
+    case Actions::TriggerMidpoint: return triggerMidpoint(now, false, remote);
     case Actions::ArmSingle: {
         auto request = data_.scopeRequest(); request.trigger.mode = scope::TriggerMode::Single;
-        if (!applyScope(request, now, ScopeApply::Resume)) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgCannotArmSingleCapture), now); return; }
-        break;
+        if (remote) remote->releaseCapture(); // Arming starts another capture in either trigger mode.
+        if (!applyScope(request, now, ScopeApply::Resume)) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgCannotArmSingleCapture), now); return false; }
+        return true;
     }
     case Actions::SaveCsvGz:
     case Actions::SaveRawGz: {
         // Streaming gzip: no uncompressed size is reserved first (ScopeRecorder::beginGzip).
         using Format = ScopeRecorder::Format;
         if (!data_.recordScope(row == Actions::SaveCsvGz ? Format::CsvGz : Format::RawGz)) {
-            view_.notify(Tooltip::Critical, tr(TextId::MsgCannotStartWaveformSave), now); return;
+            view_.notify(Tooltip::Critical, tr(TextId::MsgCannotStartWaveformSave), now); return false;
         }
         view_.notify(Tooltip::Progress, tr(TextId::MsgSavingWaveform), now);
         recordWatched_ = true;
-        break;
+        return true;
     }
-    default: return;
+    default: return false;
     }
-    closePanel();
 }
 // Both channels' zero lines to the middle of the plot: Analyze -> Center channels and the F2 hold,
 // as on the factory firmware. RUN: both analog zeros to the middle (80) and both digital positions
@@ -102,7 +108,7 @@ void ApplicationController::analyzeKeys(uint32_t keys, uint32_t now) {
 // After RUN the same analog zero comes back, so the zero stays centred (also when HOLD exploration
 // returns the rest of the view); a different analog zero staged for RUN moves it, as any staged
 // change would.
-bool ApplicationController::centerChannels(uint32_t now) {
+bool ApplicationController::centerChannels(uint32_t now, const MenuRequest *remote) {
     auto options=view_.waveform().options();
     if (data_.scopeHeld()) {
         const auto &model=view_.waveform().model();
@@ -114,6 +120,7 @@ bool ApplicationController::centerChannels(uint32_t now) {
     } else {
         auto request=data_.scopeRequest();
         request.frontend.position[0]=request.frontend.position[1]=80;
+        if (remote && !request.same(data_.scopeRequest())) remote->releaseCapture();
         if (!applyEdited(request,now)) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgFinishDataTransferFirst),now); return false; }
         options.channels[0].positionPermille=options.channels[1].positionPermille=500;
     }
@@ -122,8 +129,12 @@ bool ApplicationController::centerChannels(uint32_t now) {
 }
 void ApplicationController::measurementKeys(uint32_t keys, uint32_t now) {
     if (fieldKeys(keys, measurementEditor_, now) != FieldKey::Committed) return;
-    prefs_.scope.measurements = state_.scope.measurements = measurementEditor_.selection();
-    changed(now); dataRefresh_ = true;
+    applyMeasurements(measurementEditor_.selection(), now);
     view_.properties(measurementEditor_, navigator_);
+}
+// The readouts' selection (Measurements' keys, MEAS:CONT): in force and saved.
+void ApplicationController::applyMeasurements(const scope::ReadoutSelection &selection, uint32_t now) {
+    prefs_.scope.measurements = state_.scope.measurements = selection;
+    changed(now); dataRefresh_ = true;
 }
 } // namespace openosc

@@ -8,12 +8,14 @@ namespace openosc::decoding {
 //   Table row "M TTTTTTTTT IIII DDDDDDDDDDDDDDDDDDDD SSSS": the selection marker '>', the time (one unit for
 //   the whole record, in the header; from the trigger, or from the record's start "t0" when it was not
 //   triggered), ID, DATA (cut with '~': mono_12 has no '…'; '+' first for a CONT segment) and the status
-//   code (plan §4.3: ok PE FE BRK NAK STF CRC ACK FRM CHK SYN LEN? CUT ? and N/C NOT CHECKED, CONT, Fs?,
+//   code (plan §4.3: ok PE FE BRK NAK STF CRC ACK FRM CHK SYN TIM LEN? CUT ? and N/C NOT CHECKED, CONT, Fs?, EXC,
 //   EVT> TRUNCATED). CAN records with a 29-bit ID take 8 ID and 16 DATA characters. An ISO CAN FD
 //   frame's DATA starts with FD (no BRS) / FB (BRS), 'e' added for a recessive ESI ("FBe 11 22").
 //   Detail: one event whole, line by line (indices, time, Fs, the edges' uncertainty, flags, the
 //   protocol's fields, the levels used, the result's quality in full, every element in HEX and ASCII, eight a line: a 64-byte FD frame
-//   takes eight). CAN frames are read through protocols::CanFdView only: format, ID, BRS/ESI/RRS/res
+//   takes eight; a DMX512 packet's first row describes the whole packet: its length, points, the flags of
+//   all its rows and every slot, its CONT rows' too). CAN
+//   frames are read through protocols::CanFdView only: format, ID, BRS/ESI/RRS/res
 //   (an FD frame has no RTR), both rates, the CRC whole (CRC-15/17/21 in 4/5/6 digits), the stuff count
 //   and where the reception stopped.
 //   Info: the state and the counters of the result on show.

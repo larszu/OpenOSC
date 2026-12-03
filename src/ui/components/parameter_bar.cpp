@@ -118,11 +118,17 @@ void ParameterBar::fit(unsigned i) {
         const int width = widths_[i] - 8, height = part ? heights_[i] : 14;
         if (widths_[i] <= 8) { // Not arranged yet: the text alone; arrange() fits it in its card.
             TextFit::apply(label, {candidates.text[0], nominal});
+            if (lv_obj_get_style_pad_top(label, LV_PART_MAIN)) lv_obj_set_style_pad_top(label, 0, 0);
             continue;
         }
         const auto choice = TextFit::choose(candidates, policy, width, height); // The label as arranged: a shorter one takes a smaller face.
         TextDiagnostics::report(part ? "ParameterBar.value" : "ParameterBar.title", candidates, policy, choice, width, height);
         TextFit::apply(label, choice);
+        // Align the ink inside the existing box so a fallback face stays within the card.
+        const auto *face = choice.font ? choice.font : nominal;
+        const int drop = (nominal->line_height - nominal->base_line) - (face->line_height - face->base_line);
+        const int padding = std::clamp(drop, 0, std::max(0, height - int(face->line_height)));
+        if (lv_obj_get_style_pad_top(label, LV_PART_MAIN) != padding) lv_obj_set_style_pad_top(label, padding, 0);
     }
 }
 void ParameterBar::resized(lv_event_t *event) {

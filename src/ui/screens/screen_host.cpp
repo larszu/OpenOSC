@@ -49,8 +49,23 @@ void ScreenHost::statusX(int x) {
     if (root_) placeStatus();
 }
 void ScreenHost::placeStatus() { lv_obj_set_pos(elements_.get(ElementId::Status), statusX_, 1); }
+ScreenHost::Shell ScreenHost::shell() const {
+    Shell shell;
+    if (!root_ || !active_) return shell;
+    shell.active = true;
+    shell.tone = tone_;
+    shell.id = statusId_;
+    utf8::copy(shell.text, sizeof shell.text, lv_label_get_text(elements_.get(ElementId::Status)));
+    return shell;
+}
+void ScreenHost::restore(const Shell &shell) {
+    if (!root_ || !shell.active) return;
+    activate(mode_);
+    if (shell.tone != StatusTone(255)) status(shell.id != TextId::Count ? TextRef(shell.id) : TextRef(shell.text), shell.tone);
+}
 void ScreenHost::build(lv_obj_t *parent, const Theme &theme) {
     clear();
+    active_ = false;
     theme_ = &theme;
     root_ = lv_obj_create(parent);
     lv_obj_remove_style_all(root_);
@@ -109,6 +124,7 @@ void ScreenHost::build(lv_obj_t *parent, const Theme &theme) {
 }
 void ScreenHost::activate(MeasurementMode mode) {
     mode_ = mode; // First: theme() follows the mode.
+    active_ = true;
     tone_ = StatusTone(255); // Applying the theme below resets the pill colours,
     statusFace_ = nullptr;   // its box and its face: fitted again.
     overlay_ = false;
@@ -155,13 +171,7 @@ void ScreenHost::scopeTheme(const Theme *theme, const ScopeLook *look, bool appl
     // Shown: the shell takes the colours at once, as on activation (the elements' colours and fonts,
     // the order's places, the waveform, footer and soft keys); the record and the texts stay.
     if (!root_ || mode_ != MeasurementMode::Oscilloscope || overlay_) return;
-    const auto tone = tone_;
-    const TextId id = statusId_;
-    char text[64];
-    utf8::copy(text, sizeof text, lv_label_get_text(elements_.get(ElementId::Status)));
-    activate(mode_);
-    // The pill as it was (activate resets its box, font and colours).
-    if (tone != StatusTone(255)) status(id != TextId::Count ? TextRef(id) : TextRef(text), tone);
+    restore(shell()); // The pill as it was (activate resets its box, font and colours).
 }
 void ScreenHost::paintScope() {
     const auto &t = theme();

@@ -21,6 +21,7 @@ struct IdleSettings {
     Wake wake=Wake::Off;
     bool meterWakes() const { return wake==Wake::Meter || wake==Wake::Both; }
     bool scopeWakes() const { return wake==Wake::Scope || wake==Wake::Both; }
+    static constexpr uint32_t BacklightChoices[]={0,30,60,120}; // backlightSeconds: Off or these.
     static constexpr uint32_t DimLevels[]={0,5,10,15,20,25};
     static constexpr uint32_t OffChoices[]={0,15,30,60}, LegacyOff[]={1,10,120};
     static bool legacyOff(uint32_t minutes) { for (uint32_t m : LegacyOff) if (m==minutes) return true; return false; }
@@ -34,10 +35,11 @@ struct IdleSettings {
         return OffChoices[n-1];
     }
     bool valid() const {
-        bool dim=false,off=legacyOff(powerOffMinutes);
+        bool dim=false,off=legacyOff(powerOffMinutes),backlight=false;
         for (uint32_t level : DimLevels) dim=dim || dimPercent==level;
         for (uint32_t m : OffChoices) off=off || powerOffMinutes==m;
-        return dim && off && unsigned(wake)<WakeCount && (backlightSeconds==0 || backlightSeconds==30 || backlightSeconds==60 || backlightSeconds==120);
+        for (uint32_t s : BacklightChoices) backlight=backlight || backlightSeconds==s;
+        return dim && off && backlight && unsigned(wake)<WakeCount;
     }
     uint32_t dimmedBrightness(uint32_t brightness) const { return dimPercent<brightness ? dimPercent : brightness; }
     // Whether the key that ends the sleep only wakes (InputService::wake takes its stroke): only when
